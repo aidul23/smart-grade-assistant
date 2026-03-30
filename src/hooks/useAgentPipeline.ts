@@ -321,7 +321,12 @@ export function useAgentPipeline() {
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [routingInfo, setRoutingInfo] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [calibrationNotes, setCalibrationNotes] = useState<CalibrationNote[]>([]);
+  const [calibrationNotes, setCalibrationNotes] = useState<CalibrationNote[]>(() => {
+    try {
+      const saved = localStorage.getItem('calibration_notes');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
   const abortRef = useRef(false);
 
   const updateStep = (id: string, update: Partial<AgentStep>) => {
