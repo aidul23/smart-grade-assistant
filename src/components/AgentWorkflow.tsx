@@ -20,7 +20,7 @@ function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
         <span>
           [{value.map((v, i) => (
             <span key={i}>
-              <span className="text-emerald-600">"{v as string}"</span>
+              <span className="text-success">"{v as string}"</span>
               {i < value.length - 1 && ', '}
             </span>
           ))}]
