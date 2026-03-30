@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:wght@600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,66 +6,52 @@
 
 @layer base {
   :root {
-    --background: 222 47% 6%;
-    --foreground: 40 20% 92%;
+    --background: 0 0% 99%;
+    --foreground: 220 20% 14%;
 
-    --card: 222 40% 9%;
-    --card-foreground: 40 20% 92%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 20% 14%;
 
-    --popover: 222 40% 9%;
-    --popover-foreground: 40 20% 92%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 14%;
 
-    --primary: 40 75% 55%;
-    --primary-foreground: 222 47% 6%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 222 30% 14%;
-    --secondary-foreground: 40 20% 85%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 220 20% 30%;
 
-    --muted: 222 25% 12%;
-    --muted-foreground: 220 15% 55%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 10% 46%;
 
-    --accent: 200 60% 45%;
-    --accent-foreground: 200 90% 95%;
+    --accent: 221 83% 53%;
+    --accent-foreground: 0 0% 100%;
 
     --destructive: 0 72% 55%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 145 60% 42%;
-    --success-foreground: 145 80% 95%;
+    --success: 152 60% 40%;
+    --success-foreground: 0 0% 100%;
 
-    --warning: 35 90% 55%;
-    --warning-foreground: 35 90% 10%;
+    --warning: 38 92% 50%;
+    --warning-foreground: 38 92% 14%;
 
-    --border: 222 25% 16%;
-    --input: 222 25% 16%;
-    --ring: 40 75% 55%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 221 83% 53%;
 
-    --radius: 0.75rem;
+    --radius: 0.5rem;
 
-    --sidebar-background: 222 40% 7%;
-    --sidebar-foreground: 40 20% 85%;
-    --sidebar-primary: 40 75% 55%;
-    --sidebar-primary-foreground: 222 47% 6%;
-    --sidebar-accent: 222 30% 14%;
-    --sidebar-accent-foreground: 40 20% 85%;
-    --sidebar-border: 222 25% 16%;
-    --sidebar-ring: 40 75% 55%;
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 220 10% 30%;
+    --sidebar-primary: 221 83% 53%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 220 14% 96%;
+    --sidebar-accent-foreground: 220 20% 30%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 221 83% 53%;
 
-    --agent-understanding: 270 60% 55%;
-    --agent-routing: 200 70% 50%;
-    --agent-evaluation: 145 60% 42%;
-    --agent-quality: 35 90% 55%;
-    --agent-output: 40 75% 55%;
-
-    --gradient-gold: linear-gradient(135deg, hsl(40 75% 55%), hsl(35 85% 60%));
-    --gradient-card: linear-gradient(135deg, hsl(222 40% 9%), hsl(222 35% 12%));
-    --gradient-agent: linear-gradient(90deg, hsl(270 60% 55% / 0.15), hsl(200 70% 50% / 0.15), hsl(145 60% 42% / 0.15));
-
-    --shadow-gold: 0 4px 20px -4px hsl(40 75% 55% / 0.25);
-    --shadow-card: 0 8px 32px -8px hsl(222 47% 3% / 0.6);
-
-    --font-display: 'Playfair Display', serif;
-    --font-body: 'Inter', sans-serif;
+    --font-body: 'Inter', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
   }
 }
@@ -76,12 +62,9 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
     font-family: var(--font-body);
-  }
-
-  h1, h2, h3 {
-    font-family: var(--font-display);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   code, pre {
@@ -90,58 +73,26 @@
 }
 
 @layer utilities {
-  .text-gradient-gold {
-    background: var(--gradient-gold);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  .bg-gradient-card {
-    background: var(--gradient-card);
-  }
-
-  .shadow-gold {
-    box-shadow: var(--shadow-gold);
-  }
-
-  .shadow-card {
-    box-shadow: var(--shadow-card);
-  }
-
   .agent-pulse {
     animation: agentPulse 2s ease-in-out infinite;
-  }
-
-  .typing-dots::after {
-    content: '...';
-    animation: typingDots 1.5s steps(4, end) infinite;
   }
 }
 
 @keyframes agentPulse {
-  0%, 100% { opacity: 0.6; }
+  0%, 100% { opacity: 0.5; }
   50% { opacity: 1; }
 }
 
-@keyframes typingDots {
-  0% { content: ''; }
-  25% { content: '.'; }
-  50% { content: '..'; }
-  75% { content: '...'; }
-}
-
-/* Scrollbar styling */
 ::-webkit-scrollbar {
-  width: 6px;
+  width: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: hsl(222 40% 9%);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: hsl(222 25% 20%);
+  background: hsl(220 13% 85%);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: hsl(222 25% 28%);
+  background: hsl(220 13% 75%);
 }
