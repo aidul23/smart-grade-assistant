@@ -321,7 +321,12 @@ export function useAgentPipeline() {
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [routingInfo, setRoutingInfo] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
-  const [calibrationNotes, setCalibrationNotes] = useState<CalibrationNote[]>([]);
+  const [calibrationNotes, setCalibrationNotes] = useState<CalibrationNote[]>(() => {
+    try {
+      const saved = localStorage.getItem('calibration_notes');
+      return saved ? JSON.parse(saved) : [];
+    } catch { return []; }
+  });
   const abortRef = useRef(false);
 
   const updateStep = (id: string, update: Partial<AgentStep>) => {
@@ -444,11 +449,24 @@ export function useAgentPipeline() {
     });
   }, []);
 
+  const overrideTotal = useCallback((newTotal: number) => {
+    setResult(prev => prev ? { ...prev, totalScore: newTotal, totalOverridden: true } as EvaluationResult & { totalOverridden?: boolean } : prev);
+  }, []);
+
   const addCalibrationNote = useCallback((note: Omit<CalibrationNote, 'id' | 'timestamp'>) => {
-    setCalibrationNotes(prev => [
-      { ...note, id: `cn-${Date.now()}`, timestamp: Date.now() },
-      ...prev,
-    ]);
+    setCalibrationNotes(prev => {
+      const updated = [{ ...note, id: `cn-${Date.now()}`, timestamp: Date.now() }, ...prev];
+      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+  }, []);
+
+  const removeCalibrationNote = useCallback((id: string) => {
+    setCalibrationNotes(prev => {
+      const updated = prev.filter(n => n.id !== id);
+      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch {}
+      return updated;
+    });
   }, []);
 
   const reset = useCallback(() => {
@@ -459,5 +477,5 @@ export function useAgentPipeline() {
     setIsRunning(false);
   }, []);
 
-  return { steps, result, routingInfo, isRunning, run, reset, overrideScore, calibrationNotes, addCalibrationNote };
+  return { steps, result, routingInfo, isRunning, run, reset, overrideScore, overrideTotal, calibrationNotes, addCalibrationNote, removeCalibrationNote };
 }
