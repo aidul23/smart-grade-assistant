@@ -9,9 +9,9 @@ interface Props {
 
 function JsonValue({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (value === null || value === undefined) return <span className="text-muted-foreground">null</span>;
-  if (typeof value === 'string') return <span className="text-emerald-600">"{value}"</span>;
-  if (typeof value === 'number') return <span className="text-blue-600">{value}</span>;
-  if (typeof value === 'boolean') return <span className="text-purple-600">{value ? 'true' : 'false'}</span>;
+  if (typeof value === 'string') return <span className="text-success">"{value}"</span>;
+  if (typeof value === 'number') return <span className="text-primary">{value}</span>;
+  if (typeof value === 'boolean') return <span className="text-destructive">{value ? 'true' : 'false'}</span>;
 
   if (Array.isArray(value)) {
     if (value.length === 0) return <span className="text-muted-foreground">[]</span>;
