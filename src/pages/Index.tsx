@@ -59,7 +59,7 @@ const Index = () => {
       </header>
 
       {/* 4-panel grid */}
-      <div className="flex-1 grid grid-cols-[340px_240px_1fr_260px] overflow-hidden">
+      <div className="flex-1 grid grid-cols-[300px_1fr_1fr_240px] overflow-hidden">
         {/* 1. Assessment Setup */}
         <div className="border-r border-border/40 p-4 overflow-y-auto">
           <AssessmentSetup onEvaluate={handleEvaluate} isRunning={isRunning} />
