@@ -43,29 +43,24 @@ export interface EvaluationResult {
   confidenceScore: number;
   needsReview: boolean;
   reviewReason?: string;
-  extractedConcepts: string[];
   feedback: string;
-  criticNotes: string;
-  disagreements: string[];
 }
-
-export type AgentLayer = 'understanding' | 'routing' | 'evaluation' | 'quality' | 'output';
 
 export interface AgentStep {
   id: string;
   agentName: string;
-  layer: AgentLayer;
-  status: 'pending' | 'running' | 'complete' | 'error';
+  status: 'pending' | 'running' | 'complete';
   message: string;
   detail?: string;
   timestamp: number;
 }
 
-export interface ExamSession {
-  question: ExamQuestion;
-  answers: StudentAnswer[];
-  results: EvaluationResult[];
-  agentSteps: AgentStep[];
-  isEvaluating: boolean;
-  currentStep: number;
+export interface CalibrationNote {
+  id: string;
+  studentName: string;
+  criterion: string;
+  originalScore: number;
+  overriddenScore: number;
+  note: string;
+  timestamp: number;
 }
