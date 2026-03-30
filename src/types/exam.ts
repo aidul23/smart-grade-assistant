@@ -52,6 +52,7 @@ export interface AgentStep {
   status: 'pending' | 'running' | 'complete';
   message: string;
   detail?: string;
+  output?: Record<string, unknown>;
   timestamp: number;
 }
 
