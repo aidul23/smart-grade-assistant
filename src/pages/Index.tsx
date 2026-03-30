@@ -1,78 +1,108 @@
 import { useState, useCallback } from 'react';
-import { ExamInputPanel } from '@/components/ExamInputPanel';
-import { AgentActivityFeed } from '@/components/AgentActivityFeed';
-import { EvaluationResultsPanel } from '@/components/EvaluationResultsPanel';
+import { AssessmentSetup } from '@/components/AssessmentSetup';
+import { AgentWorkflow } from '@/components/AgentWorkflow';
+import { EvaluationResults } from '@/components/EvaluationResults';
+import { MemoryPanel } from '@/components/MemoryPanel';
 import { useAgentPipeline } from '@/hooks/useAgentPipeline';
 import { ExamQuestion, StudentAnswer } from '@/types/exam';
 import { GraduationCap, Cpu } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 
 const Index = () => {
-  const { steps, results, isEvaluating, runPipeline, setResults } = useAgentPipeline();
+  const { steps, result, isRunning, run, overrideScore, calibrationNotes, addCalibrationNote } = useAgentPipeline();
+  const [noteDialog, setNoteDialog] = useState<{ criterionName: string; original: number; overridden: number } | null>(null);
+  const [noteText, setNoteText] = useState('');
 
-  const handleEvaluate = useCallback((question: ExamQuestion, answers: StudentAnswer[]) => {
-    runPipeline(question, answers);
-  }, [runPipeline]);
+  const handleEvaluate = useCallback((question: ExamQuestion, answer: StudentAnswer) => {
+    run(question, answer);
+  }, [run]);
 
-  const handleOverrideScore = useCallback((studentId: string, criterionId: string, newScore: number) => {
-    setResults(prev =>
-      prev.map(r => {
-        if (r.studentId !== studentId) return r;
-        const newCriteria = r.criterionScores.map(cs =>
-          cs.criterionId === criterionId
-            ? { ...cs, overridden: true, overriddenScore: newScore }
-            : cs
-        );
-        const newTotal = newCriteria.reduce((sum, cs) => sum + (cs.overridden ? cs.overriddenScore! : cs.score), 0);
-        return { ...r, criterionScores: newCriteria, totalScore: newTotal };
-      })
-    );
-  }, [setResults]);
+  const handleOverrideComplete = useCallback((criterionName: string, original: number, overridden: number) => {
+    setNoteDialog({ criterionName, original, overridden });
+    setNoteText('');
+  }, []);
+
+  const saveNote = () => {
+    if (noteDialog && noteText.trim()) {
+      addCalibrationNote({
+        studentName: result?.studentName ?? '',
+        criterion: noteDialog.criterionName,
+        originalScore: noteDialog.original,
+        overriddenScore: noteDialog.overridden,
+        note: noteText.trim(),
+      });
+    }
+    setNoteDialog(null);
+  };
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
       {/* Header */}
-      <header className="flex items-center justify-between px-6 py-3 border-b border-border/50 bg-card/50 backdrop-blur-sm shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-            <GraduationCap className="w-5 h-5 text-primary" />
-          </div>
-          <div>
-            <h1 className="text-base font-display font-bold text-gradient-gold leading-tight">
-              Multi-Agent Exam Evaluator
-            </h1>
-            <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-              <Cpu className="w-3 h-3" /> AI-Powered • Explainable • Human-in-the-Loop
-            </p>
-          </div>
+      <header className="flex items-center gap-3 px-6 py-3 border-b border-border/50 bg-card/40 shrink-0">
+        <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+          <GraduationCap className="w-4 h-4 text-primary" />
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-            System Ready
-          </div>
+        <div>
+          <h1 className="text-sm font-display font-bold text-gradient-gold">Multi-Agent Exam Evaluator</h1>
+          <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+            <Cpu className="w-3 h-3" /> Explainable AI Scoring • Human-in-the-Loop
+          </p>
         </div>
       </header>
 
-      {/* Main Content */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left Panel - Input */}
-        <div className="w-[380px] border-r border-border/50 p-4 overflow-hidden flex flex-col shrink-0">
-          <ExamInputPanel onEvaluate={handleEvaluate} isEvaluating={isEvaluating} />
+      {/* 4-panel grid */}
+      <div className="flex-1 grid grid-cols-[340px_240px_1fr_260px] overflow-hidden">
+        {/* 1. Assessment Setup */}
+        <div className="border-r border-border/40 p-4 overflow-y-auto">
+          <AssessmentSetup onEvaluate={handleEvaluate} isRunning={isRunning} />
         </div>
 
-        {/* Right Panel - Agent Feed + Results */}
-        <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Agent Activity Feed */}
-          <div className="h-[45%] border-b border-border/50 p-4 overflow-hidden">
-            <AgentActivityFeed steps={steps} />
-          </div>
+        {/* 2. Agent Workflow */}
+        <div className="border-r border-border/40 p-4 overflow-y-auto">
+          <AgentWorkflow steps={steps} />
+        </div>
 
-          {/* Results */}
-          <div className="flex-1 p-4 overflow-hidden">
-            <EvaluationResultsPanel results={results} onOverrideScore={handleOverrideScore} />
-          </div>
+        {/* 3. Evaluation Results */}
+        <div className="border-r border-border/40 p-4 overflow-y-auto">
+          <EvaluationResults result={result} onOverride={overrideScore} onOverrideComplete={handleOverrideComplete} />
+        </div>
+
+        {/* 4. Memory / Calibration */}
+        <div className="p-4 overflow-y-auto">
+          <MemoryPanel notes={calibrationNotes} />
         </div>
       </div>
+
+      {/* Calibration note dialog */}
+      <Dialog open={!!noteDialog} onOpenChange={() => setNoteDialog(null)}>
+        <DialogContent className="bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-foreground">Add Calibration Note</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            You overrode <strong className="text-foreground">{noteDialog?.criterionName}</strong> from {noteDialog?.original} → {noteDialog?.overridden}.
+            Add a note to remember this preference.
+          </p>
+          <Textarea
+            value={noteText}
+            onChange={e => setNoteText(e.target.value)}
+            placeholder="e.g., Student showed partial understanding — partial credit warranted."
+            className="bg-muted/30 border-border/50 text-sm min-h-[80px]"
+          />
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setNoteDialog(null)}>Skip</Button>
+            <Button onClick={saveNote} className="bg-primary text-primary-foreground">Save Note</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
