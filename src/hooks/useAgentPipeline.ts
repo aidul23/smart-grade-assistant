@@ -1,5 +1,9 @@
 import { useState, useCallback, useRef } from 'react';
-import { AgentStep, EvaluationResult, ExamQuestion, StudentAnswer, CalibrationNote, AnswerType, CriterionScore } from '@/types/exam';
+import {
+  AgentStep, EvaluationResult, ExamQuestion, StudentAnswer,
+  CalibrationNote, AnswerType, CriterionScore,
+  CriticReview, ConfidenceDetail, RoutingDetail, StructuredFeedback,
+} from '@/types/exam';
 
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -44,6 +48,18 @@ function findKeywords(text: string, keywords: string[]): string[] {
   return keywords.filter(k => lower.includes(k.toLowerCase()));
 }
 
+function extractEvidence(text: string, keywords: string[]): string[] {
+  const sentences = text.split(/[.!?\n]+/).map(s => s.trim()).filter(s => s.length > 10);
+  const evidence: string[] = [];
+  for (const kw of keywords) {
+    const match = sentences.find(s => s.toLowerCase().includes(kw.toLowerCase()));
+    if (match && !evidence.includes(match)) {
+      evidence.push(match);
+    }
+  }
+  return evidence;
+}
+
 // ── Short Answer Evaluator ──────────────────────────────────
 
 function evaluateShortAnswer(answer: StudentAnswer, question: ExamQuestion) {
@@ -56,11 +72,20 @@ function evaluateShortAnswer(answer: StudentAnswer, question: ExamQuestion) {
     c3: ['example', 'draw', 'circle', 'rectangle', 'animal', 'shape', 'speak', 'method'],
   };
 
+  const allExpected: Record<string, string[]> = {
+    c1: ['polymorphism', 'common interface/superclass', 'different behaviors'],
+    c2: ['compile-time or runtime type', 'overriding vs overloading'],
+    c3: ['concrete class example', 'method demonstration'],
+  };
+
   const scores: CriterionScore[] = question.rubric.map(r => {
     const keywords = conceptKeywords[r.id] || [];
     const matched = findKeywords(text, keywords);
+    const evidence = extractEvidence(answer.text, matched);
     const ratio = keywords.length > 0 ? matched.length / keywords.length : 0;
     const score = Math.min(r.maxMarks, Math.round(ratio * r.maxMarks * 1.5));
+    const expected = allExpected[r.id] || [];
+    const missing = expected.filter(e => !matched.some(m => e.toLowerCase().includes(m.toLowerCase())));
     return {
       criterionId: r.id,
       criterionName: r.name,
@@ -69,6 +94,8 @@ function evaluateShortAnswer(answer: StudentAnswer, question: ExamQuestion) {
       reasoning: matched.length > 0
         ? `Matched concepts: ${matched.join(', ')}. ${score === r.maxMarks ? 'Full credit awarded.' : 'Partial credit — some depth missing.'}`
         : `No key concepts matched for this criterion.`,
+      evidence,
+      missingConcepts: missing,
     };
   });
 
@@ -78,8 +105,8 @@ function evaluateShortAnswer(answer: StudentAnswer, question: ExamQuestion) {
   const evaluatorOutput = {
     evaluation_method: 'concept_matching_with_partial_credit',
     criterion_scores: scores.map(s => ({ criterion: s.criterionName, score: s.score, max: s.maxMarks, reasoning: s.reasoning })),
-    extracted_evidence: Object.fromEntries(question.rubric.map(r => [r.name, findKeywords(text, conceptKeywords[r.id] || []).map(k => `"${k}"`)])),
-    missing_points: scores.filter(s => s.score < s.maxMarks).map(s => `${s.criterionName}: needs more depth or specificity.`),
+    extracted_evidence: Object.fromEntries(question.rubric.map(r => [r.name, scores.find(s => s.criterionId === r.id)?.evidence || []])),
+    missing_points: scores.filter(s => s.missingConcepts.length > 0).map(s => `${s.criterionName}: ${s.missingConcepts.join(', ')}`),
     reasoning: `Short answer evaluated via concept matching. ${total}/${question.totalMarks} awarded based on keyword coverage and partial credit rules.`,
   };
 
@@ -98,9 +125,18 @@ function evaluateDescriptive(answer: StudentAnswer, question: ExamQuestion) {
     c3: ['regularization', 'cross-validation', 'dropout', 'data augmentation', 'early stopping', 'ensemble', 'l1', 'l2', 'ridge', 'bagging'],
   };
 
+  const allExpected: Record<string, string[]> = {
+    c1: ['memorization vs generalization', 'generalization gap explanation', 'noise sensitivity'],
+    c2: ['model complexity', 'insufficient training data', 'high variance'],
+    c3: ['regularization technique', 'validation strategy', 'data augmentation or ensemble'],
+  };
+
   const scores: CriterionScore[] = question.rubric.map(r => {
     const concepts = conceptSets[r.id] || [];
     const found = findKeywords(text, concepts);
+    const evidence = extractEvidence(answer.text, found);
+    const expected = allExpected[r.id] || [];
+    const missing = expected.filter(e => !found.some(f => e.toLowerCase().includes(f.toLowerCase())));
     let score: number;
     if (r.id === 'c3') {
       score = Math.min(r.maxMarks, found.length >= 3 ? 4 : found.length >= 2 ? 3 : found.length >= 1 ? 2 : 1);
@@ -116,6 +152,8 @@ function evaluateDescriptive(answer: StudentAnswer, question: ExamQuestion) {
       reasoning: found.length > 0
         ? `Covers: ${found.join(', ')}. ${score === r.maxMarks ? 'Strong conceptual coverage with reasoning depth.' : 'Adequate but could use more elaboration.'}`
         : `Key concepts not adequately addressed.`,
+      evidence,
+      missingConcepts: missing,
     };
   });
 
@@ -132,8 +170,8 @@ function evaluateDescriptive(answer: StudentAnswer, question: ExamQuestion) {
     structure_quality: paragraphs.length >= 3 ? 'well-structured' : paragraphs.length >= 2 ? 'adequate' : 'needs improvement',
     paragraph_count: paragraphs.length,
     criterion_scores: scores.map(s => ({ criterion: s.criterionName, score: s.score, max: s.maxMarks, reasoning: s.reasoning })),
-    extracted_evidence: Object.fromEntries(question.rubric.map(r => [r.name, findKeywords(text, conceptSets[r.id] || []).map(k => `"${k}"`)])),
-    missing_points: scores.filter(s => s.score < s.maxMarks).map(s => `${s.criterionName}: incomplete coverage.`),
+    extracted_evidence: Object.fromEntries(question.rubric.map(r => [r.name, scores.find(s => s.criterionId === r.id)?.evidence || []])),
+    missing_points: scores.filter(s => s.missingConcepts.length > 0).map(s => `${s.criterionName}: ${s.missingConcepts.join(', ')}`),
     reasoning: `Descriptive evaluation: concept coverage ${allFound.length} terms, reasoning depth ${len > 600 ? 'high' : 'moderate'}, structure ${paragraphs.length} paragraphs. Score: ${total}/${question.totalMarks}.`,
   };
 
@@ -163,29 +201,50 @@ function evaluateCoding(answer: StudentAnswer, question: ExamQuestion) {
   const explanationTerms = ['time complexity', 'space complexity', 'approach', 'instead of', 'because', 'optimiz'];
   const explFound = findKeywords(text, explanationTerms);
 
+  const allExpected: Record<string, string[]> = {
+    c1: ['base case handling', 'iteration/recursion logic', 'correct return value'],
+    c2: ['memoization or DP approach', 'avoidance of naive recursion'],
+    c3: ['inline comments', 'meaningful variable names', 'docstring'],
+    c4: ['complexity analysis', 'approach explanation'],
+  };
+
   const scores: CriterionScore[] = question.rubric.map(r => {
     let score = 0;
     let reasoning = '';
+    let evidence: string[] = [];
+    const expected = allExpected[r.id] || [];
+
     switch (r.id) {
-      case 'c1': // Correct Logic
+      case 'c1':
         score = logicFound.length >= 3 ? r.maxMarks : logicFound.length >= 2 ? r.maxMarks - 1 : logicFound.length >= 1 ? 1 : 0;
         reasoning = logicFound.length >= 3 ? `Core logic constructs present (${logicFound.join(', ')}). Algorithm appears correct.` : `Limited logic constructs detected.`;
+        evidence = extractEvidence(raw, logicFound);
         break;
-      case 'c2': // Efficiency
+      case 'c2':
         score = effFound.length >= 2 ? r.maxMarks : effFound.length >= 1 ? r.maxMarks - 1 : 0;
         reasoning = effFound.length >= 2 ? `Efficient approach: ${effFound.join(', ')}. Avoids naive recursion.` : `Efficiency approach unclear or uses naive method.`;
+        evidence = extractEvidence(raw, effFound);
         break;
-      case 'c3': // Code Quality
+      case 'c3': {
         const qScore = (qualitySignals.hasComments ? 1 : 0) + (qualitySignals.hasProperNaming ? 1 : 0);
         score = Math.min(r.maxMarks, qScore);
         reasoning = `Comments: ${qualitySignals.hasComments ? '✓' : '✗'}, Naming: ${qualitySignals.hasProperNaming ? '✓' : '✗'}, Docstring: ${qualitySignals.hasDocstring ? '✓' : '✗'}.`;
+        evidence = extractEvidence(raw, ['#', '//', '"""'].filter(k => raw.includes(k)));
         break;
-      case 'c4': // Explanation
+      }
+      case 'c4':
         score = explFound.length >= 1 ? r.maxMarks : 0;
         reasoning = explFound.length >= 1 ? `Explanation provided covering: ${explFound.join(', ')}.` : `No explanation of approach or complexity.`;
+        evidence = extractEvidence(raw, explFound);
         break;
     }
-    return { criterionId: r.id, criterionName: r.name, maxMarks: r.maxMarks, score, reasoning };
+
+    const missing = expected.filter(e => {
+      const eLow = e.toLowerCase();
+      return !evidence.some(ev => ev.toLowerCase().includes(eLow.split(' ')[0]));
+    });
+
+    return { criterionId: r.id, criterionName: r.name, maxMarks: r.maxMarks, score, reasoning, evidence, missingConcepts: score >= r.maxMarks ? [] : missing };
   });
 
   const total = scores.reduce((s, c) => s + c.score, 0);
@@ -197,8 +256,9 @@ function evaluateCoding(answer: StudentAnswer, question: ExamQuestion) {
     efficiency_indicators: effFound,
     code_quality_signals: qualitySignals,
     criterion_scores: scores.map(s => ({ criterion: s.criterionName, score: s.score, max: s.maxMarks, reasoning: s.reasoning })),
-    missing_points: scores.filter(s => s.score < s.maxMarks).map(s => `${s.criterionName}: ${s.reasoning}`),
-    reasoning: `Coding evaluation: ${logicFound.length} logic constructs, ${effFound.length} efficiency indicators. Code quality signals: comments=${qualitySignals.hasComments}, naming=${qualitySignals.hasProperNaming}. Score: ${total}/${question.totalMarks}.`,
+    extracted_evidence: Object.fromEntries(question.rubric.map(r => [r.name, scores.find(s => s.criterionId === r.id)?.evidence || []])),
+    missing_points: scores.filter(s => s.missingConcepts.length > 0).map(s => `${s.criterionName}: ${s.missingConcepts.join(', ')}`),
+    reasoning: `Coding evaluation: ${logicFound.length} logic constructs, ${effFound.length} efficiency indicators. Score: ${total}/${question.totalMarks}.`,
   };
 
   return { scores, total, conf: Math.round(conf * 100) / 100, evaluatorOutput };
@@ -238,80 +298,130 @@ function generateRubricOutput(question: ExamQuestion, detectedType: AnswerType) 
   };
 }
 
-function generateClassifierOutput(detectedType: AnswerType, text: string) {
-  const len = text.length;
-  const reasonMap: Record<string, string> = {
-    short_answer: `Answer is ${len} chars, concise with no code blocks or multi-paragraph structure. Classified as short answer for concept-matching evaluation.`,
-    descriptive: `Answer is ${len} chars with narrative paragraphs and explanatory structure. No code detected. Routed to descriptive evaluator for concept coverage + reasoning depth analysis.`,
-    coding: `Code constructs detected (function definitions, control flow, syntax). Contains implementation with optional explanation. Routed to coding evaluator for logic quality + rubric matching.`,
-  };
+function generateClassifierOutput(detectedType: AnswerType, text: string, routingDetail: RoutingDetail) {
   return {
     detected_type: typeLabels[detectedType],
-    routing_reason: reasonMap[detectedType] || 'Unknown type.',
+    routing_confidence: routingDetail.confidence,
+    routing_reason: routingDetail.reasoning,
     routing_target: evaluatorNames[detectedType] || 'Unknown',
   };
 }
 
-function generateCriticOutput(scores: CriterionScore[], total: number, maxTotal: number) {
+function generateCriticOutput(scores: CriterionScore[], total: number, maxTotal: number): CriticReview {
   const inconsistencies: string[] = [];
   scores.forEach(s => {
-    if (s.score === s.maxMarks - 1 && s.reasoning.includes('✓')) {
-      inconsistencies.push(`${s.criterionName}: scored ${s.score}/${s.maxMarks} but reasoning suggests stronger performance — consider full marks.`);
+    if (s.score === s.maxMarks - 1 && s.evidence.length >= 3) {
+      inconsistencies.push(`${s.criterionName}: scored ${s.score}/${s.maxMarks} but multiple evidence matches found — consider full marks.`);
+    }
+    if (s.score > 0 && s.evidence.length === 0) {
+      inconsistencies.push(`${s.criterionName}: scored ${s.score}/${s.maxMarks} but no direct evidence extracted — may need review.`);
     }
   });
+
+  const hasMissing = scores.some(s => s.missingConcepts.length > 0 && s.score >= s.maxMarks * 0.75);
+  if (hasMissing) {
+    inconsistencies.push('Some criteria scored highly despite missing concepts — verify partial credit logic.');
+  }
+
   return {
-    fairness_comments: [
-      'Scoring follows rubric criteria consistently.',
-      total >= maxTotal * 0.7 ? 'High score is justified by evidence quality.' : 'Lower score reflects genuine gaps in the answer.',
-      'No evidence of over-penalization or keyword-only matching.',
+    fairnessComments: [
+      'No over-penalization detected.',
+      total >= maxTotal * 0.7 ? 'Partial credit applied correctly for strong answers.' : 'Lower scores reflect genuine conceptual gaps.',
+      scores.every(s => s.evidence.length > 0 || s.score === 0) ? 'All scores backed by extracted evidence.' : 'Minor ambiguity in evidence-to-score mapping.',
     ],
-    inconsistency_flags: inconsistencies.length > 0 ? inconsistencies : ['No inconsistencies detected.'],
-    suggested_adjustments: inconsistencies.length > 0
-      ? inconsistencies.map(() => 'Review flagged criterion for possible +1 adjustment.')
+    inconsistencyFlags: inconsistencies.length > 0 ? inconsistencies : ['No inconsistencies detected.'],
+    suggestions: inconsistencies.length > 0
+      ? ['Review flagged criteria for possible score adjustment.']
       : ['No adjustments recommended.'],
   };
 }
 
-function generateConfidenceOutput(conf: number, total: number, maxTotal: number, detectedType: AnswerType) {
-  return {
-    confidence_score: conf,
-    confidence_reason: conf >= 0.85
-      ? `High confidence: strong rubric alignment with clear evidence extraction across all criteria.`
-      : conf >= 0.7
-      ? `Moderate confidence: most criteria have supporting evidence but some borderline judgments were made.`
-      : `Low confidence: limited evidence for ${detectedType} evaluation. Manual review recommended.`,
-  };
+function generateConfidenceDetail(conf: number, scores: CriterionScore[], detectedType: AnswerType): ConfidenceDetail {
+  const reasons: string[] = [];
+  const evidenceCount = scores.reduce((sum, s) => sum + s.evidence.length, 0);
+
+  if (evidenceCount >= scores.length * 2) reasons.push('Multiple strong evidence matches across criteria.');
+  else if (evidenceCount >= scores.length) reasons.push('Adequate evidence extracted for most criteria.');
+  else reasons.push('Limited evidence — some scores based on heuristics.');
+
+  if (scores.every(s => s.score > 0)) reasons.push('All criteria received non-zero scores — high rubric alignment.');
+  else reasons.push('Some criteria scored zero — confidence reduced.');
+
+  if (scores.some(s => s.missingConcepts.length >= 2)) reasons.push('Multiple missing concepts reduce interpretation confidence.');
+  else reasons.push('Low ambiguity in interpretation.');
+
+  return { score: conf, reasons };
 }
 
-function generateFeedbackOutput(scores: CriterionScore[], detectedType: AnswerType) {
+function generateRoutingDetail(detectedType: AnswerType, text: string): RoutingDetail {
+  const len = text.length;
+  const hasCode = /\b(def |function |class |const |let |var )\b/.test(text) || (text.match(/[{};()]/g)?.length ?? 0) > 6;
+
+  let confidence: 'High' | 'Medium' | 'Low' = 'High';
+  let reasoning = '';
+
+  if (detectedType === 'coding') {
+    confidence = hasCode ? 'High' : 'Medium';
+    reasoning = `Code constructs detected (function definitions, control flow). ${hasCode ? 'Strong' : 'Moderate'} signal for implementation-type answer.`;
+  } else if (detectedType === 'short_answer') {
+    confidence = len < 200 ? 'High' : len < 350 ? 'Medium' : 'Low';
+    reasoning = `Answer is ${len} characters, concise with no code blocks. ${len < 200 ? 'Clear short-answer pattern.' : 'Borderline length — could be brief descriptive.'}`;
+  } else {
+    confidence = len > 400 ? 'High' : 'Medium';
+    reasoning = `Multi-sentence explanation with ${len > 400 ? 'significant' : 'moderate'} conceptual depth. Narrative structure detected.`;
+  }
+
+  return { detectedType: typeLabels[detectedType], confidence, reasoning };
+}
+
+function generateFeedbackOutput(scores: CriterionScore[], detectedType: AnswerType): StructuredFeedback {
   const strengths: string[] = [];
   const weaknesses: string[] = [];
-  const improvements: string[] = [];
+  const suggestions: string[] = [];
 
   scores.forEach(s => {
-    if (s.score >= s.maxMarks * 0.75) strengths.push(`Strong performance on ${s.criterionName}.`);
-    else if (s.score < s.maxMarks * 0.5) weaknesses.push(`${s.criterionName} needs significant improvement.`);
-    else weaknesses.push(`${s.criterionName} shows partial understanding — add more depth.`);
+    if (s.score >= s.maxMarks * 0.75) {
+      const evidenceSnippet = s.evidence.length > 0 ? ` — supported by: "${s.evidence[0].substring(0, 60)}..."` : '';
+      strengths.push(`${s.criterionName}: strong understanding demonstrated${evidenceSnippet}`);
+    } else if (s.score < s.maxMarks * 0.5) {
+      weaknesses.push(`${s.criterionName}: needs significant improvement. ${s.missingConcepts.length > 0 ? `Missing: ${s.missingConcepts.join(', ')}.` : ''}`);
+    } else {
+      weaknesses.push(`${s.criterionName}: partial understanding — add more depth.`);
+    }
   });
 
   if (detectedType === 'coding') {
-    improvements.push('Add inline comments explaining key logic steps.');
-    improvements.push('Include time/space complexity analysis.');
-    improvements.push('Consider edge cases (e.g., n=0, negative inputs).');
+    suggestions.push('Add inline comments explaining key logic steps.');
+    suggestions.push('Include explicit time/space complexity analysis.');
+    suggestions.push('Consider edge cases (e.g., n=0, negative inputs).');
   } else if (detectedType === 'short_answer') {
-    improvements.push('Be more precise with technical terminology.');
-    improvements.push('Include a concrete, specific example.');
+    suggestions.push('Be more precise with technical terminology.');
+    suggestions.push('Include a concrete, specific example to support the definition.');
   } else {
-    improvements.push('Structure your answer with clear paragraphs for each rubric criterion.');
-    improvements.push('Provide concrete examples to support abstract concepts.');
-    improvements.push('Connect ideas to show deeper understanding.');
+    suggestions.push('Structure your answer with clear paragraphs for each rubric criterion.');
+    suggestions.push('Provide concrete examples to support abstract concepts.');
+    suggestions.push('Explicitly address the generalization gap to strengthen the definition.');
   }
 
   return {
     strengths: strengths.length > 0 ? strengths : ['Attempted to address the question.'],
     weaknesses: weaknesses.length > 0 ? weaknesses : ['No major weaknesses identified.'],
-    improvement_suggestions: improvements,
+    suggestions,
   };
+}
+
+function generateAutoInsights(scores: CriterionScore[], detectedType: AnswerType): string[] {
+  const insights: string[] = [];
+  scores.forEach(s => {
+    if (s.score > 0 && s.evidence.length > 0) {
+      const keyword = s.evidence[0].split(' ').slice(0, 5).join(' ');
+      insights.push(`Accept "${keyword}..." as valid evidence for ${s.criterionName}.`);
+    }
+  });
+  if (detectedType === 'descriptive') {
+    insights.push('Reward cross-validation as valid mitigation strategy.');
+  }
+  return insights.slice(0, 2);
 }
 
 // ── Main Hook ───────────────────────────────────────────────
@@ -372,15 +482,17 @@ export function useAgentPipeline() {
       evalResult = evaluateDescriptive(answer, question);
     }
 
-    const routing = `Detected type: ${typeLabels[detectedType]} → routed to ${evaluatorNames[detectedType]}`;
+    const routingDetail = generateRoutingDetail(detectedType, answer.text);
+    const routing = `Detected: ${routingDetail.detectedType} · Confidence: ${routingDetail.confidence} → ${evaluatorNames[detectedType]}`;
 
     // Build agent outputs
     const questionOutput = generateQuestionUnderstanding(question, detectedType);
     const rubricOutput = generateRubricOutput(question, detectedType);
-    const classifierOutput = generateClassifierOutput(detectedType, answer.text);
-    const criticOutput = generateCriticOutput(evalResult.scores, evalResult.total, question.totalMarks);
-    const confidenceOutput = generateConfidenceOutput(evalResult.conf, evalResult.total, question.totalMarks, detectedType);
+    const classifierOutput = generateClassifierOutput(detectedType, answer.text, routingDetail);
+    const criticReview = generateCriticOutput(evalResult.scores, evalResult.total, question.totalMarks);
+    const confidenceDetail = generateConfidenceDetail(evalResult.conf, evalResult.scores, detectedType);
     const feedbackOutput = generateFeedbackOutput(evalResult.scores, detectedType);
+    const autoInsights = generateAutoInsights(evalResult.scores, detectedType);
 
     const pipeline = [
       mkStep('Question Understanding Agent', 'Parsing question intent, difficulty, and expected answer style...'),
@@ -397,9 +509,9 @@ export function useAgentPipeline() {
       rubricOutput as unknown as Record<string, unknown>,
       classifierOutput,
       evalResult.evaluatorOutput,
-      criticOutput,
-      confidenceOutput,
-      feedbackOutput,
+      { fairness_comments: criticReview.fairnessComments, inconsistency_flags: criticReview.inconsistencyFlags, suggestions: criticReview.suggestions },
+      { confidence_score: confidenceDetail.score, confidence_reasons: confidenceDetail.reasons },
+      { strengths: feedbackOutput.strengths, weaknesses: feedbackOutput.weaknesses, improvement_suggestions: feedbackOutput.suggestions },
     ];
 
     setSteps(pipeline);
@@ -410,11 +522,17 @@ export function useAgentPipeline() {
       await delay(700 + Math.random() * 500);
       if (abortRef.current) break;
       updateStep(pipeline[i].id, { status: 'complete', timestamp: Date.now(), output: outputs[i] });
-      if (i === 2) setRoutingInfo(routing); // Show routing after classifier completes
+      if (i === 2) setRoutingInfo(routing);
     }
 
     if (!abortRef.current) {
-      const needsReview = evalResult.total <= question.totalMarks * 0.4 || evalResult.conf < 0.65;
+      // Review flag logic
+      const reviewReasons: string[] = [];
+      if (confidenceDetail.score < 0.7) reviewReasons.push(`Low confidence score (${(confidenceDetail.score * 100).toFixed(0)}%).`);
+      if (criticReview.inconsistencyFlags.some(f => !f.includes('No inconsistencies'))) reviewReasons.push('Critic detected scoring inconsistencies.');
+      if (evalResult.scores.some(s => s.missingConcepts.length >= 2)) reviewReasons.push('Multiple key concepts missing from answer.');
+      const needsReview = reviewReasons.length > 0;
+
       setResult({
         studentId: answer.id,
         studentName: answer.studentName,
@@ -424,15 +542,20 @@ export function useAgentPipeline() {
         totalScore: evalResult.total,
         totalMaxScore: question.totalMarks,
         confidenceScore: evalResult.conf,
+        confidenceDetail,
         needsReview,
-        reviewReason: needsReview ? 'Low confidence or borderline score.' : undefined,
+        reviewReasons,
         feedback: [
           ...feedbackOutput.strengths.map(s => `✓ ${s}`),
           ...feedbackOutput.weaknesses.map(w => `✗ ${w}`),
           '',
           'Suggestions:',
-          ...feedbackOutput.improvement_suggestions.map(s => `• ${s}`),
+          ...feedbackOutput.suggestions.map(s => `• ${s}`),
         ].join('\n'),
+        structuredFeedback: feedbackOutput,
+        criticReview,
+        routingDetail,
+        autoInsights,
       });
     }
     setIsRunning(false);
@@ -450,7 +573,7 @@ export function useAgentPipeline() {
   }, []);
 
   const overrideTotal = useCallback((newTotal: number) => {
-    setResult(prev => prev ? { ...prev, totalScore: newTotal, totalOverridden: true } as EvaluationResult & { totalOverridden?: boolean } : prev);
+    setResult(prev => prev ? { ...prev, totalScore: newTotal } : prev);
   }, []);
 
   const addCalibrationNote = useCallback((note: Omit<CalibrationNote, 'id' | 'timestamp'>) => {

@@ -98,6 +98,30 @@ To mitigate overfitting:
 # table to avoid redundant calculations.`,
     },
   },
+  {
+    label: 'Descriptive — Imperfect',
+    type: 'descriptive',
+    courseContext: 'CS 4820 — Machine Learning Fundamentals. Key Topics: Supervised Learning, Model Evaluation, Bias-Variance Tradeoff, Regularization.',
+    question: {
+      id: 'q-desc-imp',
+      text: 'Explain overfitting in machine learning and suggest mitigation strategies.',
+      type: 'descriptive',
+      totalMarks: 10,
+      rubric: [
+        { id: 'c1', name: 'Definition of Overfitting', maxMarks: 4, description: 'Clear definition including memorization vs. generalization.' },
+        { id: 'c2', name: 'Cause of Overfitting', maxMarks: 2, description: 'Why overfitting occurs (model complexity, insufficient data).' },
+        { id: 'c3', name: 'Mitigation Strategies', maxMarks: 4, description: 'At least two valid strategies with explanation.' },
+      ],
+    },
+    answer: {
+      id: 'a-desc-imp',
+      studentName: 'David Park',
+      questionId: 'q-desc-imp',
+      text: `Overfitting is when a model memorizes noise in the training data and fails on unseen data. It basically learns the training set too well.
+
+One way to fix it is regularization, which adds penalties. Another approach is to use more data or simplify the model.`,
+    },
+  },
 ];
 
 export const demoCourseContext = demoPresets[0].courseContext;

@@ -1,5 +1,5 @@
-import { CalibrationNote } from '@/types/exam';
-import { Bookmark, Clock, Trash2, Lightbulb } from 'lucide-react';
+import { CalibrationNote, EvaluationResult } from '@/types/exam';
+import { Bookmark, Clock, Trash2, Lightbulb, Sparkles } from 'lucide-react';
 
 const exampleNotes = [
   "Give partial credit for partially correct definitions",
@@ -10,14 +10,30 @@ const exampleNotes = [
 interface Props {
   notes: CalibrationNote[];
   onRemove: (id: string) => void;
+  autoInsights?: string[];
 }
 
-export function MemoryPanel({ notes, onRemove }: Props) {
+export function MemoryPanel({ notes, onRemove, autoInsights }: Props) {
   return (
     <div className="flex flex-col gap-3 h-full overflow-y-auto">
       <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Memory</h2>
 
-      {notes.length === 0 && (
+      {/* Auto-generated insights */}
+      {autoInsights && autoInsights.length > 0 && (
+        <div className="space-y-1">
+          <div className="flex items-center gap-1">
+            <Sparkles className="w-3 h-3 text-primary" />
+            <span className="text-[10px] uppercase tracking-wider text-primary font-medium">Auto Insights</span>
+          </div>
+          {autoInsights.map((insight, i) => (
+            <p key={i} className="text-[10px] text-foreground/70 pl-2 border-l-2 border-primary/30 leading-snug">
+              {insight}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {notes.length === 0 && !autoInsights?.length && (
         <div className="text-center py-6 text-muted-foreground/40">
           <Bookmark className="w-5 h-5 mx-auto mb-2" />
           <p className="text-[11px] leading-snug">Override a score with a reason<br />to build grading memory.</p>

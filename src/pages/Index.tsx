@@ -66,7 +66,11 @@ const Index = () => {
 
         {/* Memory */}
         <div className="p-4 overflow-y-auto bg-secondary/30">
-          <MemoryPanel notes={calibrationNotes} onRemove={removeCalibrationNote} />
+          <MemoryPanel
+            notes={calibrationNotes}
+            onRemove={removeCalibrationNote}
+            autoInsights={result?.autoInsights}
+          />
         </div>
       </div>
     </div>
