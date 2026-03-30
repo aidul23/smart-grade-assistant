@@ -28,8 +28,33 @@ export interface CriterionScore {
   maxMarks: number;
   score: number;
   reasoning: string;
+  evidence: string[];
+  missingConcepts: string[];
   overridden?: boolean;
   overriddenScore?: number;
+}
+
+export interface CriticReview {
+  fairnessComments: string[];
+  inconsistencyFlags: string[];
+  suggestions: string[];
+}
+
+export interface ConfidenceDetail {
+  score: number;
+  reasons: string[];
+}
+
+export interface RoutingDetail {
+  detectedType: string;
+  confidence: 'High' | 'Medium' | 'Low';
+  reasoning: string;
+}
+
+export interface StructuredFeedback {
+  strengths: string[];
+  weaknesses: string[];
+  suggestions: string[];
 }
 
 export interface EvaluationResult {
@@ -41,9 +66,14 @@ export interface EvaluationResult {
   totalScore: number;
   totalMaxScore: number;
   confidenceScore: number;
+  confidenceDetail: ConfidenceDetail;
   needsReview: boolean;
-  reviewReason?: string;
+  reviewReasons: string[];
   feedback: string;
+  structuredFeedback: StructuredFeedback;
+  criticReview: CriticReview;
+  routingDetail: RoutingDetail;
+  autoInsights: string[];
 }
 
 export interface AgentStep {

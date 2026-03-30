@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { EvaluationResult } from '@/types/exam';
-import { AlertTriangle, Edit3, GitBranch, Check, X } from 'lucide-react';
+import { AlertTriangle, Edit3, GitBranch, Check, X, Quote, Ban, ShieldCheck, Info } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,7 +50,7 @@ export function EvaluationResults({ result, routingInfo, onOverrideCriterion, on
     return (
       <div className="flex flex-col gap-4 h-full">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Evaluation Result</h2>
-        <RoutingBanner text={routingInfo} />
+        <RoutingBanner routingInfo={routingInfo} />
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center p-6 rounded-lg border border-border bg-secondary/30">
             <p className="text-2xl mb-2">⏳</p>
@@ -70,16 +70,47 @@ export function EvaluationResults({ result, routingInfo, onOverrideCriterion, on
   const pct = (displayTotal / result.totalMaxScore) * 100;
   const scoreColor = pct >= 80 ? 'text-success' : pct >= 50 ? 'text-warning' : 'text-destructive';
   const barColor = pct >= 80 ? 'bg-success' : pct >= 50 ? 'bg-warning' : 'bg-destructive';
+  const confPct = result.confidenceScore * 100;
+  const confLabel = confPct >= 85 ? 'High' : confPct >= 70 ? 'Medium' : 'Low';
+  const confColor = confPct >= 85 ? 'text-success' : confPct >= 70 ? 'text-warning' : 'text-destructive';
 
   return (
     <div className="flex flex-col gap-3 h-full overflow-y-auto">
       <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Evaluation Result</h2>
 
-      {routingInfo && <RoutingBanner text={routingInfo} />}
+      {/* Routing Detail */}
+      {result.routingDetail && (
+        <div className="flex items-start gap-2 px-3 py-2 rounded-md bg-primary/5 border border-primary/15 text-[11px]">
+          <GitBranch className="w-3.5 h-3.5 shrink-0 text-primary mt-0.5" />
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-medium text-foreground">Detected: {result.routingDetail.detectedType}</span>
+              <Badge variant={result.routingDetail.confidence === 'High' ? 'default' : result.routingDetail.confidence === 'Medium' ? 'secondary' : 'destructive'}
+                className="text-[9px] px-1.5 py-0">
+                {result.routingDetail.confidence}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground leading-snug">{result.routingDetail.reasoning}</p>
+          </div>
+        </div>
+      )}
 
+      {/* Review Flag */}
       {result.needsReview && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-warning/10 border border-warning/20 text-[12px] text-warning font-medium">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> Flagged for instructor review
+        <div className="px-3 py-2 rounded-md bg-warning/10 border border-warning/20">
+          <div className="flex items-center gap-2 text-[12px] text-warning font-medium">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" /> ⚠ Needs Instructor Review
+          </div>
+          <ul className="mt-1 space-y-0.5">
+            {result.reviewReasons.map((r, i) => (
+              <li key={i} className="text-[11px] text-warning/80 pl-5">• {r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!result.needsReview && (
+        <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-success/5 border border-success/15 text-[11px] text-success font-medium">
+          <Check className="w-3 h-3" /> No review needed
         </div>
       )}
 
@@ -119,14 +150,31 @@ export function EvaluationResults({ result, routingInfo, onOverrideCriterion, on
           {editing !== '__total__' && (
             <div className="text-right">
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Confidence</div>
-              <div className="text-lg font-mono font-semibold tabular-nums text-foreground">{(result.confidenceScore * 100).toFixed(0)}%</div>
+              <div className={`text-lg font-mono font-semibold tabular-nums ${confColor}`}>{confPct.toFixed(0)}%</div>
+              <Badge variant={confLabel === 'High' ? 'default' : confLabel === 'Medium' ? 'secondary' : 'destructive'}
+                className="text-[9px] px-1.5 py-0 mt-0.5">{confLabel}</Badge>
             </div>
           )}
         </div>
       </div>
 
+      {/* Confidence Reasons */}
+      {result.confidenceDetail && (
+        <div className="px-3 py-2 rounded-md bg-secondary/40 border border-border">
+          <div className="flex items-center gap-1.5 mb-1">
+            <Info className="w-3 h-3 text-muted-foreground" />
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Confidence Reasoning</span>
+          </div>
+          <ul className="space-y-0.5">
+            {result.confidenceDetail.reasons.map((r, i) => (
+              <li key={i} className="text-[11px] text-foreground/70 pl-4">• {r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Criteria */}
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <h3 className="text-[11px] font-medium text-muted-foreground">Criterion Breakdown</h3>
         {result.criterionScores.map(cs => {
           const display = cs.overridden ? cs.overriddenScore! : cs.score;
@@ -156,6 +204,35 @@ export function EvaluationResults({ result, routingInfo, onOverrideCriterion, on
                 </div>
               </div>
               <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{cs.reasoning}</p>
+
+              {/* Evidence */}
+              {cs.evidence.length > 0 && (
+                <div className="mt-1.5">
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <Quote className="w-2.5 h-2.5 text-success" />
+                    <span className="text-[10px] font-medium text-success">Extracted Evidence</span>
+                  </div>
+                  {cs.evidence.map((e, i) => (
+                    <p key={i} className="text-[10px] text-foreground/70 italic pl-3 border-l-2 border-success/30 mb-0.5 leading-snug">
+                      "{e.length > 100 ? e.substring(0, 100) + '...' : e}"
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Missing Concepts */}
+              {cs.missingConcepts.length > 0 && (
+                <div className="mt-1.5">
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <Ban className="w-2.5 h-2.5 text-destructive" />
+                    <span className="text-[10px] font-medium text-destructive">Missing</span>
+                  </div>
+                  {cs.missingConcepts.map((m, i) => (
+                    <p key={i} className="text-[10px] text-destructive/70 pl-3 mb-0.5 leading-snug">• {m}</p>
+                  ))}
+                </div>
+              )}
+
               {isEditing && (
                 <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Reason for override (optional)"
                   className="mt-1.5 w-full rounded border border-input bg-background px-2 py-1 text-[11px] outline-none focus:ring-1 focus:ring-ring/30" />
@@ -165,25 +242,71 @@ export function EvaluationResults({ result, routingInfo, onOverrideCriterion, on
         })}
       </div>
 
-      {/* Feedback */}
-      <div>
-        <h3 className="text-[11px] font-medium text-muted-foreground mb-1">Student Feedback</h3>
-        <div className="p-2.5 rounded-md border border-border bg-card text-[12px] text-foreground/80 leading-relaxed whitespace-pre-line">
-          {result.feedback}
+      {/* Critic / Fairness Review */}
+      {result.criticReview && (
+        <div>
+          <h3 className="text-[11px] font-medium text-muted-foreground mb-1 flex items-center gap-1">
+            <ShieldCheck className="w-3 h-3" /> Fairness Review
+          </h3>
+          <div className="p-2.5 rounded-md border border-border bg-card space-y-1">
+            {result.criticReview.fairnessComments.map((c, i) => (
+              <p key={i} className="text-[11px] text-foreground/70 flex items-start gap-1.5">
+                <Check className="w-3 h-3 text-success shrink-0 mt-px" /> {c}
+              </p>
+            ))}
+            {result.criticReview.inconsistencyFlags.filter(f => !f.includes('No inconsistencies')).map((f, i) => (
+              <p key={`f-${i}`} className="text-[11px] text-warning flex items-start gap-1.5">
+                <AlertTriangle className="w-3 h-3 shrink-0 mt-px" /> {f}
+              </p>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Structured Feedback */}
+      {result.structuredFeedback && (
+        <div>
+          <h3 className="text-[11px] font-medium text-muted-foreground mb-1">Student Feedback</h3>
+          <div className="p-2.5 rounded-md border border-border bg-card space-y-2">
+            {result.structuredFeedback.strengths.length > 0 && (
+              <div>
+                <span className="text-[10px] font-medium text-success uppercase tracking-wider">Strengths</span>
+                {result.structuredFeedback.strengths.map((s, i) => (
+                  <p key={i} className="text-[11px] text-foreground/70 mt-0.5">✓ {s}</p>
+                ))}
+              </div>
+            )}
+            {result.structuredFeedback.weaknesses.filter(w => !w.includes('No major')).length > 0 && (
+              <div>
+                <span className="text-[10px] font-medium text-destructive uppercase tracking-wider">Weaknesses</span>
+                {result.structuredFeedback.weaknesses.filter(w => !w.includes('No major')).map((w, i) => (
+                  <p key={i} className="text-[11px] text-foreground/70 mt-0.5">✗ {w}</p>
+                ))}
+              </div>
+            )}
+            {result.structuredFeedback.suggestions.length > 0 && (
+              <div>
+                <span className="text-[10px] font-medium text-primary uppercase tracking-wider">Suggestions</span>
+                {result.structuredFeedback.suggestions.map((s, i) => (
+                  <p key={i} className="text-[11px] text-foreground/70 mt-0.5">• {s}</p>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function RoutingBanner({ text }: { text: string }) {
-  const isUnsupported = text.includes('Planned');
+function RoutingBanner({ routingInfo }: { routingInfo: string }) {
+  const isUnsupported = routingInfo.includes('Planned');
   return (
     <div className={`flex items-center gap-2 px-3 py-1.5 rounded-md border text-[11px] font-mono ${
       isUnsupported ? 'bg-warning/5 border-warning/20 text-warning' : 'bg-primary/5 border-primary/20 text-primary'
     }`}>
       <GitBranch className="w-3 h-3 shrink-0" />
-      <span>{text}</span>
+      <span>{routingInfo}</span>
     </div>
   );
 }
