@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/dialog';
 
 const Index = () => {
-  const { steps, result, isRunning, run, overrideScore, calibrationNotes, addCalibrationNote } = useAgentPipeline();
+  const { steps, result, routingInfo, isRunning, run, overrideScore, calibrationNotes, addCalibrationNote } = useAgentPipeline();
   const [noteDialog, setNoteDialog] = useState<{ criterionName: string; original: number; overridden: number } | null>(null);
   const [noteText, setNoteText] = useState('');
 
@@ -60,22 +60,15 @@ const Index = () => {
 
       {/* 4-panel grid */}
       <div className="flex-1 grid grid-cols-[300px_1fr_1fr_240px] overflow-hidden">
-        {/* 1. Assessment Setup */}
         <div className="border-r border-border/40 p-4 overflow-y-auto">
           <AssessmentSetup onEvaluate={handleEvaluate} isRunning={isRunning} />
         </div>
-
-        {/* 2. Agent Workflow */}
         <div className="border-r border-border/40 p-4 overflow-y-auto">
           <AgentWorkflow steps={steps} />
         </div>
-
-        {/* 3. Evaluation Results */}
         <div className="border-r border-border/40 p-4 overflow-y-auto">
-          <EvaluationResults result={result} onOverride={overrideScore} onOverrideComplete={handleOverrideComplete} />
+          <EvaluationResults result={result} routingInfo={routingInfo} onOverride={overrideScore} onOverrideComplete={handleOverrideComplete} />
         </div>
-
-        {/* 4. Memory / Calibration */}
         <div className="p-4 overflow-y-auto">
           <MemoryPanel notes={calibrationNotes} />
         </div>
