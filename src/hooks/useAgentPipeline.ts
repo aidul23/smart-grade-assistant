@@ -1,9 +1,21 @@
 import { useState, useCallback, useRef } from 'react';
 import {
   AgentStep, EvaluationResult, ExamQuestion, StudentAnswer,
-  CalibrationNote, AnswerType, CriterionScore,
+  CalibrationNote, AnswerType, CriterionScore, BatchEvaluationRow,
   CriticReview, ConfidenceDetail, RoutingDetail, StructuredFeedback,
 } from '@/types/exam';
+import {
+  createOverrideAudit,
+  evaluateAssessmentBatch,
+  evaluateDescriptiveViaBackend,
+  fetchEvaluationById,
+  createAssessmentBasic,
+  createApprovedRubric,
+  createQuestionBasic,
+  uploadKnowledgeDocsForQuestion,
+  uploadBulkSubmissions,
+  listOverrideAudit,
+} from '@/lib/api';
 
 const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -431,6 +443,10 @@ export function useAgentPipeline() {
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [routingInfo, setRoutingInfo] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [activeAssessmentId, setActiveAssessmentId] = useState<number | null>(null);
+  const [batchRows, setBatchRows] = useState<BatchEvaluationRow[]>([]);
+  const [batchFilter, setBatchFilter] = useState<"all" | "review_required" | "low_confidence" | "overridden" | "failed">("all");
+  const [reviewCategoryFilter, setReviewCategoryFilter] = useState<string>("all");
   const [calibrationNotes, setCalibrationNotes] = useState<CalibrationNote[]>(() => {
     try {
       const saved = localStorage.getItem('calibration_notes');
@@ -443,7 +459,7 @@ export function useAgentPipeline() {
     setSteps(prev => prev.map(s => s.id === id ? { ...s, ...update } : s));
   };
 
-  const run = useCallback(async (question: ExamQuestion, answer: StudentAnswer) => {
+  const run = useCallback(async (question: ExamQuestion, answer: StudentAnswer, knowledgeFiles: File[] = []) => {
     stepId = 0;
     abortRef.current = false;
     setResult(null);
@@ -468,6 +484,98 @@ export function useAgentPipeline() {
         updateStep(s.id, { status: 'complete', timestamp: Date.now(), output: s.agentName === 'Answer Type Classifier' ? { detected_type: typeLabels[detectedType], status: '⏳ Planned for future version', supported_types: ['Short Answer', 'Descriptive Answer', 'Coding Answer'] } as Record<string, unknown> : undefined });
       }
       setRoutingInfo(`Detected type: ${typeLabels[detectedType]} — ⏳ Planned for future version`);
+      setIsRunning(false);
+      return;
+    }
+
+    // Descriptive: call backend evaluation endpoint (descriptive-only MVP).
+    if (detectedType === 'descriptive') {
+      const routingDetail = generateRoutingDetail(detectedType, answer.text);
+      const routing = `Detected: ${routingDetail.detectedType} · Confidence: ${routingDetail.confidence} → ${evaluatorNames[detectedType]}`;
+
+      const questionOutput = generateQuestionUnderstanding(question, detectedType);
+      const rubricOutput = generateRubricOutput(question, detectedType);
+      const classifierOutput = generateClassifierOutput(detectedType, answer.text, routingDetail);
+
+      const pipeline = [
+        mkStep('Question Understanding Agent', 'Parsing question intent, difficulty, and expected answer style...'),
+        mkStep('Rubric Agent', 'Validating rubric structure and generating partial credit rules...'),
+        mkStep('Answer Type Classifier', `Classifying answer type and determining routing...`),
+        mkStep(evaluatorNames[detectedType], `Evaluating descriptive answer via backend endpoint...`),
+        mkStep('Critic Agent', 'Checking fairness, consistency, and potential scoring biases...'),
+        mkStep('Confidence Agent', 'Computing confidence score based on evidence quality...'),
+        mkStep('Feedback Agent', 'Generating structured student feedback...'),
+      ];
+
+      const outputs: (Record<string, unknown> | undefined)[] = new Array(pipeline.length).fill(undefined);
+      outputs[0] = questionOutput;
+      outputs[1] = rubricOutput as unknown as Record<string, unknown>;
+      outputs[2] = classifierOutput;
+
+      let apiResult: EvaluationResult | null = null;
+
+      setSteps(pipeline);
+
+      for (let i = 0; i < pipeline.length; i++) {
+        if (abortRef.current) break;
+        updateStep(pipeline[i].id, { status: 'running', timestamp: Date.now() });
+        await delay(700 + Math.random() * 500);
+        if (abortRef.current) break;
+
+        if (i === 3) {
+          try {
+            const out = await evaluateDescriptiveViaBackend(question, answer, activeAssessmentId, knowledgeFiles);
+            apiResult = out.evaluation;
+            setActiveAssessmentId(out.assessmentId);
+
+            outputs[3] = {
+              evaluation_method: 'descriptive_backend',
+              criterion_scores: apiResult.criterionScores.map(s => ({
+                criterion: s.criterionName,
+                score: s.score,
+                max: s.maxMarks,
+                reasoning: s.reasoning,
+              })),
+              review: {
+                needsReview: apiResult.needsReview,
+                reviewReasons: apiResult.reviewReasons,
+                reviewCategory: apiResult.reviewCategory,
+              },
+            };
+
+            outputs[4] = {
+              fairness_comments: apiResult.criticReview.fairnessComments,
+              inconsistency_flags: apiResult.criticReview.inconsistencyFlags,
+              suggestions: apiResult.criticReview.suggestions,
+            };
+
+            outputs[5] = {
+              confidence_score: apiResult.confidenceScore,
+              confidence_reasons: apiResult.confidenceDetail.reasons,
+            };
+
+            outputs[6] = {
+              strengths: apiResult.structuredFeedback.strengths,
+              weaknesses: apiResult.structuredFeedback.weaknesses,
+              improvement_suggestions: apiResult.structuredFeedback.suggestions,
+            };
+          } catch (err) {
+            outputs[3] = { error: err instanceof Error ? err.message : String(err) };
+            outputs[4] = { error: 'Failed to generate critic output.' };
+            outputs[5] = { error: 'Failed to generate confidence output.' };
+            outputs[6] = { error: 'Failed to generate feedback output.' };
+          }
+        }
+
+        updateStep(pipeline[i].id, { status: 'complete', timestamp: Date.now(), output: outputs[i] });
+        if (i === 2) setRoutingInfo(routing);
+      }
+
+      if (!abortRef.current && apiResult) {
+        const history = apiResult.evaluationId ? await listOverrideAudit(apiResult.evaluationId) : [];
+        setResult({ ...apiResult, overrideHistory: history, overridden: history.length > 0 });
+      }
+
       setIsRunning(false);
       return;
     }
@@ -559,27 +667,157 @@ export function useAgentPipeline() {
       });
     }
     setIsRunning(false);
-  }, []);
+  }, [activeAssessmentId]);
 
-  const overrideScore = useCallback((criterionId: string, newScore: number) => {
+  const overrideScore = useCallback(async (criterionId: string, newScore: number) => {
+    if (!result) return;
+    const target = result.criterionScores.find(cs => cs.criterionId === criterionId);
+    if (!target) return;
     setResult(prev => {
       if (!prev) return prev;
       const updated = prev.criterionScores.map(cs =>
         cs.criterionId === criterionId ? { ...cs, overridden: true, overriddenScore: newScore } : cs
       );
       const total = updated.reduce((sum, cs) => sum + (cs.overridden ? cs.overriddenScore! : cs.score), 0);
-      return { ...prev, criterionScores: updated, totalScore: total };
+      return { ...prev, criterionScores: updated, totalScore: total, overridden: true };
     });
+    if (result.evaluationId) {
+      await createOverrideAudit({
+        evaluationId: result.evaluationId,
+        scope: 'criterion',
+        criterionKey: criterionId,
+        originalMarks: target.score,
+        newMarks: newScore,
+        reason: `Manual override for ${target.criterionName}`,
+      });
+      const history = await listOverrideAudit(result.evaluationId);
+      setResult(prev => prev ? { ...prev, overrideHistory: history, overridden: history.length > 0 } : prev);
+    }
+  }, [result]);
+
+  const overrideTotal = useCallback(async (newTotal: number) => {
+    if (!result) return;
+    const originalTotal = result.totalScore;
+    setResult(prev => prev ? { ...prev, totalScore: newTotal, overridden: true } : prev);
+    if (result.evaluationId) {
+      await createOverrideAudit({
+        evaluationId: result.evaluationId,
+        scope: 'total',
+        originalMarks: originalTotal,
+        newMarks: newTotal,
+        reason: 'Manual total score override',
+      });
+      const history = await listOverrideAudit(result.evaluationId);
+      setResult(prev => prev ? { ...prev, overrideHistory: history, overridden: history.length > 0 } : prev);
+    }
+  }, [result]);
+
+  const runBatchEvaluation = useCallback(async () => {
+    if (!activeAssessmentId) return;
+    const batch = await evaluateAssessmentBatch(activeAssessmentId);
+    setBatchRows(batch.rows);
+  }, [activeAssessmentId]);
+
+  const openBatchDetail = useCallback(async (evaluationId?: number | null) => {
+    if (!evaluationId) return;
+    const detail = await fetchEvaluationById(evaluationId);
+    setResult(detail);
+    setRoutingInfo(null);
+  }, [fetchEvaluationById]);
+
+  const bulkEvaluateDescriptiveFromPdfs = useCallback(async (question: ExamQuestion, knowledgeFiles: File[], bulkFiles: File[]) => {
+    if (!bulkFiles || bulkFiles.length === 0) return;
+
+    stepId = 0;
+    abortRef.current = false;
+    setIsRunning(true);
+    setResult(null);
+    setRoutingInfo(null);
+    setSteps([
+      mkStep('Batch Setup Agent', 'Creating assessment, rubric, and question...'),
+      mkStep('Knowledge Docs Agent', 'Uploading RAG context files...'),
+      mkStep('Submission Ingest Agent', 'Extracting student answers from PDFs...'),
+      mkStep('Batch Evaluation Agent', 'Scoring all submissions...'),
+    ]);
+
+    try {
+      // 1) Create assessment shell
+      const assessment = activeAssessmentId
+        ? { id: activeAssessmentId }
+        : await createAssessmentBasic({
+            title: 'Batch Assessment',
+            description: 'Bulk PDF submission evaluation (Phase 1)',
+          });
+
+      // 2) Create approved rubric from UI rubric text
+      const rubric = await createApprovedRubric({
+        title: 'Approved Rubric',
+        description: 'Descriptive rubric for batch grading',
+        criteria: question.rubric.map((c) => ({
+          key: c.id,
+          name: c.name,
+          max_marks: c.maxMarks,
+          description: c.description,
+        })),
+      });
+
+      // 3) Create question
+      const createdQuestion = await createQuestionBasic({
+        assessment_id: assessment.id,
+        rubric_id: rubric.id,
+        prompt: question.text,
+        answer_type: 'descriptive',
+        total_marks: question.totalMarks,
+        course_context: question.courseContext ?? null,
+        topic: question.topic ?? null,
+        model_answer: (question as any).modelAnswer ?? null,
+      } as any);
+
+      // 4) Upload knowledge docs (optional)
+      if (knowledgeFiles && knowledgeFiles.length > 0) {
+        await uploadKnowledgeDocsForQuestion(createdQuestion.id, knowledgeFiles);
+      }
+
+      // 5) Bulk upload submissions (PDFs/ZIP)
+      await uploadBulkSubmissions(assessment.id, bulkFiles);
+
+      // 6) Evaluate all submissions for this assessment
+      setActiveAssessmentId(assessment.id);
+      const batch = await evaluateAssessmentBatch(assessment.id);
+      setBatchRows(batch.rows);
+    } finally {
+      setIsRunning(false);
+    }
+  }, [activeAssessmentId, evaluateAssessmentBatch, createAssessmentBasic, createApprovedRubric, createQuestionBasic, uploadKnowledgeDocsForQuestion, uploadBulkSubmissions]);
+
+  const setAssessmentContext = useCallback((assessmentId: number | null) => {
+    setActiveAssessmentId(assessmentId);
+    setBatchRows([]);
   }, []);
 
-  const overrideTotal = useCallback((newTotal: number) => {
-    setResult(prev => prev ? { ...prev, totalScore: newTotal } : prev);
-  }, []);
+  const filteredBatchRows = batchRows.filter(r => {
+    if (reviewCategoryFilter !== "all") {
+      if (r.reviewCategory !== reviewCategoryFilter) return false;
+    }
+    switch (batchFilter) {
+      case "review_required":
+        return r.status === "completed" && r.needsReview === true;
+      case "low_confidence":
+        return r.status === "completed" && (r.confidence ?? 1) < 0.7;
+      case "overridden":
+        return r.status === "completed" && r.overridden === true;
+      case "failed":
+        return r.status === "failed";
+      case "all":
+      default:
+        return true;
+    }
+  });
 
   const addCalibrationNote = useCallback((note: Omit<CalibrationNote, 'id' | 'timestamp'>) => {
     setCalibrationNotes(prev => {
       const updated = [{ ...note, id: `cn-${Date.now()}`, timestamp: Date.now() }, ...prev];
-      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch {}
+      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch (e) { void e; }
       return updated;
     });
   }, []);
@@ -587,7 +825,7 @@ export function useAgentPipeline() {
   const removeCalibrationNote = useCallback((id: string) => {
     setCalibrationNotes(prev => {
       const updated = prev.filter(n => n.id !== id);
-      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch {}
+      try { localStorage.setItem('calibration_notes', JSON.stringify(updated)); } catch (e) { void e; }
       return updated;
     });
   }, []);
@@ -598,7 +836,31 @@ export function useAgentPipeline() {
     setResult(null);
     setRoutingInfo(null);
     setIsRunning(false);
+    setBatchRows([]);
+    setReviewCategoryFilter("all");
   }, []);
 
-  return { steps, result, routingInfo, isRunning, run, reset, overrideScore, overrideTotal, calibrationNotes, addCalibrationNote, removeCalibrationNote };
+  return {
+    steps,
+    result,
+    routingInfo,
+    isRunning,
+    run,
+    reset,
+    overrideScore,
+    overrideTotal,
+    calibrationNotes,
+    addCalibrationNote,
+    removeCalibrationNote,
+    activeAssessmentId,
+    setAssessmentContext,
+    batchRows: filteredBatchRows,
+    runBatchEvaluation,
+    bulkEvaluateDescriptiveFromPdfs,
+    batchFilter,
+    setBatchFilter,
+    reviewCategoryFilter,
+    setReviewCategoryFilter,
+    openBatchDetail,
+  };
 }

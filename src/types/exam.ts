@@ -13,6 +13,8 @@ export interface ExamQuestion {
   type?: AnswerType;
   rubric: RubricCriterion[];
   totalMarks: number;
+  courseContext?: string;
+  topic?: string;
 }
 
 export interface StudentAnswer {
@@ -58,6 +60,7 @@ export interface StructuredFeedback {
 }
 
 export interface EvaluationResult {
+  evaluationId?: number;
   studentId: string;
   studentName: string;
   questionId: string;
@@ -66,14 +69,20 @@ export interface EvaluationResult {
   totalScore: number;
   totalMaxScore: number;
   confidenceScore: number;
+  confidenceReason?: string;
   confidenceDetail: ConfidenceDetail;
   needsReview: boolean;
+  reviewReason?: string;
+  reviewCategory?: string;
   reviewReasons: string[];
   feedback: string;
   structuredFeedback: StructuredFeedback;
   criticReview: CriticReview;
   routingDetail: RoutingDetail;
   autoInsights: string[];
+  appliedMemoryNotes?: string[];
+  overridden?: boolean;
+  overrideHistory?: OverrideAuditRecord[];
 }
 
 export interface AgentStep {
@@ -94,4 +103,31 @@ export interface CalibrationNote {
   overriddenScore: number;
   note: string;
   timestamp: number;
+}
+
+export interface OverrideAuditRecord {
+  id: number;
+  evaluation_id: number;
+  criterion_evaluation_id?: number | null;
+  override_scope: 'criterion' | 'total' | string;
+  original_marks: number;
+  new_marks: number;
+  override_reason: string;
+  created_at: string;
+}
+
+export interface BatchEvaluationRow {
+  evaluationId?: number | null;
+  submissionId: number;
+  submissionAnswerId: number;
+  studentName: string;
+  score?: number | null;
+  maxScore?: number | null;
+  confidence?: number | null;
+  needsReview?: boolean | null;
+  reviewCategory?: string | null;
+  overridden: boolean;
+  status: "pending" | "completed" | "failed";
+  evaluatedAt?: string | null;
+  failureReason?: string | null;
 }

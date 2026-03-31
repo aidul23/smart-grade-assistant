@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AgentStep } from '@/types/exam';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Loader2, Circle, ChevronRight, ChevronDown } from 'lucide-react';
+import { CheckCircle2, Loader2, Circle, ChevronRight, ChevronDown, BookOpen } from 'lucide-react';
 
 interface Props {
   steps: AgentStep[];
