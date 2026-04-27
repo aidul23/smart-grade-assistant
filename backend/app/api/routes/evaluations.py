@@ -8,36 +8,17 @@ from app.models.evaluation import CriterionEvaluation, OverrideAudit
 from app.models.rubric import RubricCriterion
 from app.schemas.evaluations import (
     BatchEvaluationResponse,
-    DescriptiveEvaluateRequest,
     EvaluationResult,
-    BatchEvaluationRow,
     OverrideAuditCreate,
     OverrideAuditRead,
 )
 from app.services.evaluations.descriptive_evaluation_service import (
-    evaluate_descriptive_submission_answer,
     get_batch_results_for_assessment,
     get_evaluation_detail,
     run_batch_evaluation_for_assessment,
 )
 
 router = APIRouter()
-
-
-@router.post("/descriptive", response_model=EvaluationResult)
-def evaluate_descriptive(
-    payload: DescriptiveEvaluateRequest,
-    session: Session = Depends(get_session),
-) -> EvaluationResult:
-    try:
-        return evaluate_descriptive_submission_answer(session, submission_answer_id=payload.submission_answer_id)
-    except ValueError as e:
-        msg = str(e)
-        if "not_found" in msg:
-            raise HTTPException(status_code=404, detail=msg)
-        if msg == "unsupported_answer_type":
-            raise HTTPException(status_code=400, detail="Question answer_type is not 'descriptive'")
-        raise HTTPException(status_code=400, detail=msg)
 
 
 @router.post("/assessment/{assessment_id}/batch", response_model=BatchEvaluationResponse)

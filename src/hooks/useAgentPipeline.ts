@@ -766,7 +766,7 @@ export function useAgentPipeline() {
         assessment_id: assessment.id,
         rubric_id: rubric.id,
         prompt: question.text,
-        answer_type: 'descriptive',
+        answer_type: question.type ?? 'descriptive',
         total_marks: question.totalMarks,
         course_context: question.courseContext ?? null,
         topic: question.topic ?? null,

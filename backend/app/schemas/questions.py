@@ -69,6 +69,7 @@ class QuestionApproveRubricRequest(BaseModel):
 class ParsedQuestionItem(BaseModel):
     index: int
     text: str
+    marks: int | None = None
 
 
 class ParseQuestionDocumentResponse(BaseModel):

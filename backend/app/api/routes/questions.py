@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import re
-from typing import List
+from typing import List, Tuple
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlmodel import Session, select
 
 from app.core.config import get_settings
@@ -30,7 +30,25 @@ from app.services.knowledge_service import build_chunks, extract_keywords, extra
 router = APIRouter()
 
 
-def _deterministic_parse_questions(text: str) -> List[str]:
+def _extract_marks_from_text(line: str) -> int | None:
+    patterns = [
+        r"\((\d{1,3})\s*(?:marks?|m)\)",
+        r"\[(\d{1,3})\s*(?:marks?|m)?\]",
+        r"\b(\d{1,3})\s*(?:marks?|m)\b",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, line, re.IGNORECASE)
+        if match:
+            try:
+                marks = int(match.group(1))
+                if 0 < marks <= 200:
+                    return marks
+            except Exception:
+                continue
+    return None
+
+
+def _deterministic_parse_questions(text: str, question_type: str = "descriptive") -> List[Tuple[str, int | None]]:
     """
     Strict test pattern for reliable extraction:
       - Each question must start with: Q<number>:
@@ -42,25 +60,32 @@ def _deterministic_parse_questions(text: str) -> List[str]:
     if not raw_lines:
         return []
 
-    questions: List[str] = []
+    questions: List[Tuple[str, int | None]] = []
     current: List[str] = []
-    marker_re = re.compile(r"^\s*Q\d+\s*:\s*", re.IGNORECASE)
+    current_marks: int | None = None
+    if question_type == "coding":
+        marker_re = re.compile(r"^\s*(?:Q|Question|Problem)\s*\d+\s*[:.)-]\s*", re.IGNORECASE)
+    else:
+        marker_re = re.compile(r"^\s*(?:Q|Question)\s*\d+\s*[:.)-]\s*", re.IGNORECASE)
 
     for line in raw_lines:
         if marker_re.match(line):
             if current:
-                questions.append(" ".join(current).strip())
+                questions.append((" ".join(current).strip(), current_marks))
             current = [line.strip()]
+            current_marks = _extract_marks_from_text(line)
         elif current:
             current.append(line.strip())
+            if current_marks is None:
+                current_marks = _extract_marks_from_text(line)
 
     if current:
-        questions.append(" ".join(current).strip())
+        questions.append((" ".join(current).strip(), current_marks))
 
     return questions[:20]
 
 
-def _llm_parse_questions(text: str) -> List[str] | None:
+def _llm_parse_questions(text: str, question_type: str = "descriptive") -> List[Tuple[str, int | None]] | None:
     settings = get_settings()
     if not settings.openai_api_key:
         return None
@@ -79,8 +104,12 @@ def _llm_parse_questions(text: str) -> List[str] | None:
                 {
                     "role": "system",
                     "content": (
-                        "Extract exam questions from text. Return only JSON with key 'questions' as array of strings. "
-                        "Do not include answers, instructions, marks tables, or metadata unless it is part of the question sentence."
+                        f"Extract exam questions from text for question_type='{question_type}'. "
+                        "Each question item can optionally include marks. "
+                        "Return JSON with key 'questions' as array of objects like "
+                        "{'text': '...', 'marks': 10}. "
+                        "If marks are unclear, set marks to null. "
+                        "For coding, keep problem statements, constraints, and input/output requirements in question text."
                     ),
                 },
                 {
@@ -94,10 +123,48 @@ def _llm_parse_questions(text: str) -> List[str] | None:
         values = payload.get("questions", [])
         if not isinstance(values, list):
             return None
-        cleaned = [str(v).strip() for v in values if str(v).strip()]
+        cleaned: List[Tuple[str, int | None]] = []
+        for value in values:
+            if isinstance(value, dict):
+                text_val = str(value.get("text", "")).strip()
+                marks_val = value.get("marks")
+                marks: int | None = None
+                if isinstance(marks_val, int) and 0 < marks_val <= 200:
+                    marks = marks_val
+                elif isinstance(marks_val, str) and marks_val.strip().isdigit():
+                    parsed_marks = int(marks_val.strip())
+                    if 0 < parsed_marks <= 200:
+                        marks = parsed_marks
+                if text_val:
+                    cleaned.append((text_val, marks))
+            else:
+                text_val = str(value).strip()
+                if text_val:
+                    cleaned.append((text_val, _extract_marks_from_text(text_val)))
         return cleaned[:15] if cleaned else None
     except Exception:
         return None
+
+
+def _merge_marks_from_deterministic(
+    llm_items: List[Tuple[str, int | None]],
+    deterministic_items: List[Tuple[str, int | None]],
+) -> List[Tuple[str, int | None]]:
+    merged: List[Tuple[str, int | None]] = []
+    for i, (q_text, q_marks) in enumerate(llm_items):
+        if q_marks is not None:
+            merged.append((q_text, q_marks))
+            continue
+
+        fallback_marks: int | None = None
+        if i < len(deterministic_items):
+            fallback_marks = deterministic_items[i][1]
+
+        if fallback_marks is None:
+            fallback_marks = _extract_marks_from_text(q_text)
+
+        merged.append((q_text, fallback_marks))
+    return merged
 
 
 @router.post("", response_model=QuestionRead)
@@ -363,6 +430,7 @@ def list_question_knowledge_documents(
 @router.post("/parse-document", response_model=ParseQuestionDocumentResponse)
 async def parse_question_document(
     file: UploadFile = File(...),
+    question_type: str = Form("descriptive"),
 ) -> ParseQuestionDocumentResponse:
     raw = await file.read()
     try:
@@ -377,17 +445,29 @@ async def parse_question_document(
     if not extracted_text.strip():
         raise HTTPException(status_code=400, detail="Uploaded file has no readable text content.")
 
-    parsed = _llm_parse_questions(extracted_text) or _deterministic_parse_questions(extracted_text)
+    normalized_type = (question_type or "descriptive").strip().lower()
+    allowed_types = {"descriptive", "short_answer", "coding"}
+    if normalized_type not in allowed_types:
+        raise HTTPException(status_code=400, detail="Invalid question_type. Use descriptive, short_answer, or coding.")
+
+    deterministic_parsed = _deterministic_parse_questions(extracted_text, question_type=normalized_type)
+    llm_parsed = _llm_parse_questions(extracted_text, question_type=normalized_type)
+    parsed = (
+        _merge_marks_from_deterministic(llm_parsed, deterministic_parsed)
+        if llm_parsed
+        else deterministic_parsed
+    )
     if not parsed:
-        parsed = [extracted_text.strip()[:1500]]
+        fallback_text = extracted_text.strip()[:1500]
+        parsed = [(fallback_text, _extract_marks_from_text(fallback_text))]
 
     return ParseQuestionDocumentResponse(
         source_name=file.filename or "uploaded_file",
         source_type=source_type,
         status="completed",
         parsed_questions=[
-            ParsedQuestionItem(index=i + 1, text=q)
-            for i, q in enumerate(parsed)
+            ParsedQuestionItem(index=i + 1, text=q_text, marks=q_marks)
+            for i, (q_text, q_marks) in enumerate(parsed)
         ],
         extracted_preview=extracted_text[:1200],
     )

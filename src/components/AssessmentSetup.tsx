@@ -1,38 +1,34 @@
 import { useState } from 'react';
-import { ExamQuestion, StudentAnswer } from '@/types/exam';
-import { demoPresets } from '@/data/demo';
+import { ExamQuestion } from '@/types/exam';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
-import { Play, Wand2, Upload } from 'lucide-react';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { CircleHelp, Wand2, Upload } from 'lucide-react';
 import {
   approveQuestionRubric,
   createQuestionAndGenerateRubric,
   GeneratedRubricCriterion,
   parseQuestionDocument,
+  type QuestionType,
   type ParsedQuestionItem,
 } from '@/lib/api';
 
 interface Props {
-  onEvaluate: (question: ExamQuestion, answer: StudentAnswer, knowledgeFiles: File[]) => void;
   onBulkEvaluate?: (question: ExamQuestion, knowledgeFiles: File[], bulkFiles: File[]) => void;
   isRunning: boolean;
+  courseContext?: string;
 }
 
-interface ManualQuestionItem {
-  id: string;
-  index: number;
+interface ParsedQuestionDraftItem {
   text: string;
-  marks: number;
+  marks: number | null;
 }
 
-export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props) {
-  const first = demoPresets[0];
-  const [selectedPreset, setSelectedPreset] = useState(0);
+export function AssessmentSetup({ onBulkEvaluate, isRunning, courseContext }: Props) {
+  const [selectedQuestionType, setSelectedQuestionType] = useState<QuestionType>('descriptive');
   const [questionText, setQuestionText] = useState('');
   const [rubricText, setRubricText] = useState('');
-  const [courseContext, setCourseContext] = useState(first.courseContext);
-  const [studentAnswer, setStudentAnswer] = useState(first.answer.text);
-  const [studentName, setStudentName] = useState(first.answer.studentName);
   const [isGeneratingRubric, setIsGeneratingRubric] = useState(false);
   const [modelAnswer, setModelAnswer] = useState('');
   const [teacherInstruction, setTeacherInstruction] = useState('');
@@ -46,20 +42,20 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
   const [isParsingQuestionDoc, setIsParsingQuestionDoc] = useState(false);
   const [questionParseStatus, setQuestionParseStatus] = useState<string>('');
   const [parsedQuestions, setParsedQuestions] = useState<ParsedQuestionItem[]>([]);
+  const [parsedQuestionDrafts, setParsedQuestionDrafts] = useState<Record<number, ParsedQuestionDraftItem>>({});
   const [questionExtractPreview, setQuestionExtractPreview] = useState<string>('');
-  const [manualQuestionMarks, setManualQuestionMarks] = useState<number>(1);
-  const [manualQuestions, setManualQuestions] = useState<ManualQuestionItem[]>([]);
 
-  const loadPreset = (idx: number) => {
-    const p = demoPresets[idx];
-    setSelectedPreset(idx);
-    setQuestionText('');
-    setRubricText('');
-    setCourseContext(p.courseContext);
-    setStudentAnswer(p.answer.text);
-    setStudentName(p.answer.studentName);
-    setManualQuestions([]);
-    setManualQuestionMarks(1);
+  const formatHints: Record<QuestionType, string> = {
+    descriptive: `Q1: Explain underfitting and why it causes poor performance. (6 marks)
+Q2: Explain two techniques to reduce underfitting. (8 marks)
+Q3: A model has low train and low test accuracy. What next? (10 marks)`,
+    short_answer: `Q1: Define bias-variance tradeoff in 2-3 lines. (3 marks)
+Q2: What is regularization? (2 marks)
+Q3: Name one use case of cross-validation. (2 marks)`,
+    coding: `Q1: Write a function to reverse a linked list. (10 marks)
+Input: head of singly linked list
+Output: reversed head
+Complexity target: O(n) time, O(1) space`,
   };
 
   const parseRubricText = (text: string) => {
@@ -87,41 +83,22 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
     });
   };
 
-  const handleRun = () => {
-    const preset = demoPresets[selectedPreset];
-    const rubric = parseRubricText(rubricText);
-    const manualQuestionText = manualQuestions.map((q) => `Q${q.index}: ${q.text}`).join('\n\n');
-    const parsedQuestionText = parsedQuestions.map((q) => q.text).join('\n\n');
-    const effectiveQuestionText = manualQuestionText || parsedQuestionText || questionText;
-    const totalFromManual = manualQuestions.reduce((sum, q) => sum + q.marks, 0);
-    const effectiveTotalMarks = totalFromManual > 0 ? totalFromManual : preset.question.totalMarks;
-    const question = {
-      ...preset.question,
-      text: effectiveQuestionText,
-      rubric,
-      type: preset.type,
-      courseContext,
-      totalMarks: effectiveTotalMarks,
-    };
-
-    onEvaluate(question, { ...preset.answer, questionId: question.id, text: studentAnswer, studentName }, knowledgeFiles);
-  };
-
   const handleBulkEvaluate = () => {
     if (!onBulkEvaluate || bulkFiles.length === 0) return;
-    const preset = demoPresets[selectedPreset];
     const rubric = parseRubricText(rubricText);
-    const manualQuestionText = manualQuestions.map((q) => `Q${q.index}: ${q.text}`).join('\n\n');
-    const parsedQuestionText = parsedQuestions.map((q) => q.text).join('\n\n');
-    const effectiveQuestionText = manualQuestionText || parsedQuestionText || questionText;
-    const totalFromManual = manualQuestions.reduce((sum, q) => sum + q.marks, 0);
-    const effectiveTotalMarks = totalFromManual > 0 ? totalFromManual : preset.question.totalMarks;
+    const parsedQuestionText = parsedQuestions
+      .map((q) => `Q${q.index}: ${q.text}${q.marks && q.marks > 0 ? ` (${q.marks} marks)` : ''}`)
+      .join('\n\n');
+    const effectiveQuestionText = parsedQuestionText || questionText;
+    const totalFromParsed = parsedQuestions.reduce((sum, q) => sum + (q.marks && q.marks > 0 ? q.marks : 0), 0);
+    const effectiveTotalMarks = totalFromParsed > 0 ? totalFromParsed : 10;
+    const effectiveCourseContext = courseContext?.trim() || '';
     const question: ExamQuestion = {
-      ...preset.question,
+      id: `q-${Date.now()}`,
       text: effectiveQuestionText,
       rubric,
-      type: 'descriptive',
-      courseContext,
+      type: selectedQuestionType,
+      courseContext: effectiveCourseContext,
       totalMarks: effectiveTotalMarks,
     };
     onBulkEvaluate(question, knowledgeFiles, bulkFiles);
@@ -130,17 +107,20 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
   const handleGenerateRubric = async () => {
     setIsGeneratingRubric(true);
     try {
-      const parsedQuestionTexts = parsedQuestions.map((q) => q.text).filter(Boolean);
-      const manualQuestionTexts = manualQuestions.map((q) => `Q${q.index}: ${q.text}`);
-      const effectiveQuestionText = manualQuestionTexts.join('\n\n') || parsedQuestionTexts.join('\n\n') || questionText;
-      const totalFromManual = manualQuestions.reduce((sum, q) => sum + q.marks, 0);
+      const parsedQuestionTexts = parsedQuestions
+        .map((q) => `Q${q.index}: ${q.text}${q.marks && q.marks > 0 ? ` (${q.marks} marks)` : ''}`)
+        .filter(Boolean);
+      const effectiveQuestionText = parsedQuestionTexts.join('\n\n') || questionText;
+      const totalFromParsed = parsedQuestions.reduce((sum, q) => sum + (q.marks && q.marks > 0 ? q.marks : 0), 0);
+      const effectiveCourseContext = courseContext?.trim() || '';
       const generated = await createQuestionAndGenerateRubric({
         questionText: effectiveQuestionText,
-        parsedQuestions: manualQuestionTexts.length > 0 ? manualQuestionTexts : parsedQuestionTexts,
+        parsedQuestions: parsedQuestionTexts,
+        answerType: selectedQuestionType,
         teacherInstruction,
-        courseContext,
+        courseContext: effectiveCourseContext,
         modelAnswer,
-        totalMarks: totalFromManual > 0 ? totalFromManual : demoPresets[selectedPreset].question.totalMarks,
+        totalMarks: totalFromParsed > 0 ? totalFromParsed : 10,
       });
       setQuestionEntityId(generated.questionId);
       setRubricDraftStatus(generated.rubricDraft.status);
@@ -158,9 +138,10 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
     setIsParsingQuestionDoc(true);
     setQuestionParseStatus('Parsing uploaded question document...');
     setParsedQuestions([]);
+    setParsedQuestionDrafts({});
     setQuestionExtractPreview('');
     try {
-      const parsed = await parseQuestionDocument(file);
+      const parsed = await parseQuestionDocument(file, selectedQuestionType);
       setQuestionParseStatus(`Parsed ${parsed.parsed_questions.length} question(s) from ${parsed.source_name}.`);
       setParsedQuestions(parsed.parsed_questions);
       setQuestionExtractPreview(parsed.extracted_preview);
@@ -171,25 +152,63 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
     }
   };
 
-  const handleSaveManualQuestion = () => {
-    const text = questionText.trim();
-    if (!text) return;
-    const marks = Math.max(1, Number(manualQuestionMarks || 1));
-    setManualQuestions((prev) => [
-      ...prev,
-      {
-        id: `mq-${Date.now()}-${prev.length + 1}`,
-        index: prev.length + 1,
-        text,
-        marks,
-      },
-    ]);
-    setQuestionText('');
-    setManualQuestionMarks(1);
+  const updateParsedQuestion = (index: number, patch: Partial<ParsedQuestionItem>) => {
+    setParsedQuestions((prev) =>
+      prev.map((q) =>
+        q.index === index
+          ? {
+              ...q,
+              ...patch,
+            }
+          : q,
+      ),
+    );
+  };
+
+  const getParsedDraft = (q: ParsedQuestionItem): ParsedQuestionDraftItem => {
+    return parsedQuestionDrafts[q.index] ?? { text: q.text, marks: q.marks ?? null };
+  };
+
+  const updateParsedDraft = (index: number, patch: Partial<ParsedQuestionDraftItem>) => {
+    setParsedQuestionDrafts((prev) => {
+      const fromSource = parsedQuestions.find((q) => q.index === index);
+      const current = prev[index] ?? {
+        text: fromSource?.text ?? '',
+        marks: fromSource?.marks ?? null,
+      };
+      return {
+        ...prev,
+        [index]: {
+          ...current,
+          ...patch,
+        },
+      };
+    });
+  };
+
+  const saveParsedDraft = (index: number) => {
+    const draft = parsedQuestionDrafts[index];
+    if (!draft) return;
+    updateParsedQuestion(index, {
+      text: draft.text.trim() || `Q${index}`,
+      marks: draft.marks ?? null,
+    });
+    setParsedQuestionDrafts((prev) => {
+      const next = { ...prev };
+      delete next[index];
+      return next;
+    });
+  };
+
+  const cancelParsedDraft = (index: number) => {
+    setParsedQuestionDrafts((prev) => {
+      const next = { ...prev };
+      delete next[index];
+      return next;
+    });
   };
 
   const hasQuestionInput =
-    manualQuestions.length > 0 ||
     parsedQuestions.length > 0 ||
     questionText.trim().length > 0;
 
@@ -216,28 +235,50 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
     <div className="flex flex-col gap-3 h-full overflow-y-auto">
       <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Assessment Setup</h2>
 
-      {/* Presets */}
-      <div className="flex flex-wrap gap-1.5">
-        {demoPresets.map((p, i) => (
-          <button
-            key={i}
-            onClick={() => loadPreset(i)}
-            className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-              selectedPreset === i
-                ? 'bg-primary/10 border-primary/30 text-primary'
-                : 'bg-background border-border text-muted-foreground hover:border-primary/20'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
       <Field label="Exam Question">
         <div className="space-y-1.5">
-          <p className="text-[10px] text-muted-foreground">
-            For reliable parsing in this test phase, use question lines in format: <span className="font-mono">Q1: ...</span>, <span className="font-mono">Q2: ...</span>
-          </p>
+          <div className="flex items-center gap-2">
+            <div className="w-52">
+              <Select
+                value={selectedQuestionType}
+                onValueChange={(value) => setSelectedQuestionType(value as QuestionType)}
+              >
+                <SelectTrigger className="h-8 text-[11px]">
+                  <SelectValue placeholder="Select question type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="descriptive">Descriptive</SelectItem>
+                  <SelectItem value="short_answer">Short Answer</SelectItem>
+                  <SelectItem value="coding">Coding</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-background text-muted-foreground hover:text-foreground"
+                  aria-label="Question format help"
+                >
+                  <CircleHelp className="h-4 w-4" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-[440px] p-3" align="start">
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium">
+                    Recommended format ({selectedQuestionType.replace('_', ' ')})
+                  </p>
+                  <pre className="rounded border border-border bg-muted/30 p-2 text-[10px] leading-5 whitespace-pre-wrap">
+                    {formatHints[selectedQuestionType]}
+                  </pre>
+                  <p className="text-[10px] text-muted-foreground">
+                    Use <span className="font-mono">Q1:</span>, <span className="font-mono">Q2:</span> and include marks in each question line.
+                  </p>
+                </div>
+              </PopoverContent>
+            </Popover>
+          </div>
+          
           <input
             type="file"
             accept=".pdf,.docx,.txt,.md"
@@ -263,8 +304,58 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
               <div className="mt-2 space-y-1.5">
                 {parsedQuestions.map((q) => (
                   <details key={q.index} className="rounded border border-border px-2 py-1">
-                    <summary className="cursor-pointer text-[11px]">Q{q.index}</summary>
-                    <p className="text-[11px] text-foreground/80 mt-1 whitespace-pre-wrap">{q.text}</p>
+                    <summary className="cursor-pointer text-[11px]">
+                      Q{q.index}{q.marks && q.marks > 0 ? ` (${q.marks}m)` : ''}
+                    </summary>
+                    {(() => {
+                      const draft = getParsedDraft(q);
+                      const hasChanges =
+                        draft.text !== q.text ||
+                        (draft.marks ?? null) !== (q.marks ?? null);
+                      return (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="grid grid-cols-5 gap-1.5 items-center">
+                            <input
+                              type="number"
+                              min={1}
+                              value={draft.marks && draft.marks > 0 ? draft.marks : ''}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                const nextMarks = raw === '' ? null : Math.max(1, Number(raw));
+                                updateParsedDraft(q.index, { marks: nextMarks });
+                              }}
+                              className="col-span-2 rounded border border-input bg-background px-2 py-1 text-[11px]"
+                              placeholder="Marks"
+                            />
+                            <span className="col-span-3 text-[10px] text-muted-foreground">Marks for Q{q.index}</span>
+                          </div>
+                          <Textarea
+                            value={draft.text}
+                            onChange={(e) => updateParsedDraft(q.index, { text: e.target.value })}
+                            className="min-h-[64px] text-[11px] resize-none"
+                          />
+                          <div className="flex gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => saveParsedDraft(q.index)}
+                              disabled={!hasChanges}
+                            >
+                              Save Changes
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => cancelParsedDraft(q.index)}
+                              disabled={!hasChanges}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </details>
                 ))}
                 {questionExtractPreview && (
@@ -276,49 +367,7 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
               </div>
             </details>
           )}
-          <div className="rounded border border-border bg-card px-2 py-2 space-y-1.5">
-            <div className="grid grid-cols-4 gap-1.5 items-center">
-              <input
-                type="number"
-                min={1}
-                value={manualQuestionMarks}
-                onChange={(e) => setManualQuestionMarks(Math.max(1, Number(e.target.value || 1)))}
-                className="col-span-1 rounded border border-input bg-background px-2 py-1 text-[11px]"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="col-span-3"
-                onClick={handleSaveManualQuestion}
-                disabled={!questionText.trim()}
-              >
-                Save Question + Marks
-              </Button>
-            </div>
-            {manualQuestions.length > 0 && (
-              <details className="rounded border border-border px-2 py-1">
-                <summary className="cursor-pointer text-[11px] font-medium text-muted-foreground">
-                  Questions ({manualQuestions.length})
-                </summary>
-                <div className="mt-2 space-y-1.5">
-                  {manualQuestions.map((q) => (
-                    <details key={q.id} className="rounded border border-border px-2 py-1">
-                      <summary className="cursor-pointer text-[11px]">Q{q.index} ({q.marks}m)</summary>
-                      <p className="text-[11px] text-foreground/80 mt-1 whitespace-pre-wrap">{q.text}</p>
-                    </details>
-                  ))}
-                </div>
-              </details>
-            )}
-          </div>
         </div>
-        <Textarea
-          value={questionText}
-          onChange={e => setQuestionText(e.target.value)}
-          placeholder="Type one question at a time here, set marks, then click Save Question + Marks"
-          className="min-h-[56px] text-sm resize-none"
-        />
       </Field>
 
       <Field label="Rubric">
@@ -350,11 +399,6 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
             {isGeneratingRubric ? 'Generating rubric...' : 'Generate Rubric (Instructor can edit)'}
           </span>
         </Button>
-      </Field>
-
-      <Field label="Course Context" optional>
-        <Textarea value={courseContext} onChange={e => setCourseContext(e.target.value)}
-          className="min-h-[36px] text-sm resize-none" />
       </Field>
 
       <Field label="Model Answer (optional)">
@@ -398,32 +442,6 @@ export function AssessmentSetup({ onEvaluate, onBulkEvaluate, isRunning }: Props
           </div>
         )}
       </Field>
-
-      <Field label="Student Name">
-        <input
-          value={studentName}
-          onChange={e => setStudentName(e.target.value)}
-          className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring/20"
-        />
-      </Field>
-
-      <Field label="Student Answer">
-        <Textarea value={studentAnswer} onChange={e => setStudentAnswer(e.target.value)}
-          className="min-h-[90px] text-sm resize-none" />
-      </Field>
-
-      <Button onClick={handleRun} disabled={isRunning} size="default" className="w-full mt-1">
-        {isRunning ? (
-          <span className="flex items-center gap-2">
-            <span className="w-3.5 h-3.5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin" />
-            Running...
-          </span>
-        ) : (
-          <span className="flex items-center gap-2">
-            <Play className="w-3.5 h-3.5" /> Evaluate
-          </span>
-        )}
-      </Button>
 
       <Button
         onClick={handleBulkEvaluate}

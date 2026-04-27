@@ -46,15 +46,9 @@ If missing/failing, the API falls back to deterministic rubric generation.
 - `PUT /rubrics/{rubric_id}` (replaces criteria for MVP)
 - `DELETE /rubrics/{rubric_id}`
 
-- `POST /submissions` (includes answers)
-- `GET /submissions`
-- `GET /submissions/{submission_id}`
-- `PUT /submissions/{submission_id}` (replaces answers for MVP)
-- `DELETE /submissions/{submission_id}`
-
-### Evaluation (descriptive only)
-- `POST /evaluations/descriptive`
-  - body: `{ "submission_answer_id": number }`
-  - Loads `SubmissionAnswer -> Question -> Rubric + RubricCriterion`
+### Evaluation (batch-first workflow)
+- `POST /assessments/{assessment_id}/batch-evaluate`
+- `GET /assessments/{assessment_id}/batch-results`
+  - Evaluates parsed submission answers uploaded via bulk PDF/ZIP ingestion
   - Writes `Evaluation`, `CriterionEvaluation`, and `MemoryNote` rows to SQLite
 

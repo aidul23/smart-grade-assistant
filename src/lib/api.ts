@@ -26,7 +26,10 @@ export interface EvaluationItem {
 export interface ParsedQuestionItem {
   index: number;
   text: string;
+  marks?: number | null;
 }
+
+export type QuestionType = "descriptive" | "short_answer" | "coding";
 
 export interface ParseQuestionDocumentResult {
   source_name: string;
@@ -70,9 +73,10 @@ async function uploadFileRequest<T>(path: string, formData: FormData): Promise<T
   return maybeJson as T;
 }
 
-export async function parseQuestionDocument(file: File): Promise<ParseQuestionDocumentResult> {
+export async function parseQuestionDocument(file: File, questionType: QuestionType): Promise<ParseQuestionDocumentResult> {
   const form = new FormData();
   form.append("file", file);
+  form.append("question_type", questionType);
   return uploadFileRequest<ParseQuestionDocumentResult>("/questions/parse-document", form);
 }
 
@@ -359,6 +363,7 @@ export interface GeneratedRubricDraft {
 export async function createQuestionAndGenerateRubric(params: {
   questionText: string;
   parsedQuestions?: string[];
+  answerType?: QuestionType;
   teacherInstruction?: string;
   courseContext?: string;
   modelAnswer?: string;
@@ -382,7 +387,7 @@ export async function createQuestionAndGenerateRubric(params: {
         assessment_id: assessment.id,
         rubric_id: rubric.id,
         prompt: params.questionText,
-        answer_type: "descriptive",
+        answer_type: params.answerType ?? "descriptive",
         total_marks: params.totalMarks ?? 10,
         course_context: params.courseContext ?? null,
         model_answer: params.modelAnswer ?? null,

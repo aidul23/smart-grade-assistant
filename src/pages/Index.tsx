@@ -5,10 +5,10 @@ import { EvaluationResults } from '@/components/EvaluationResults';
 import { BatchEvaluationTable } from '@/components/BatchEvaluationTable';
 import { MemoryPanel } from '@/components/MemoryPanel';
 import { useAgentPipeline } from '@/hooks/useAgentPipeline';
-import { ExamQuestion, StudentAnswer } from '@/types/exam';
 import { GraduationCap } from 'lucide-react';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import { Button } from '@/components/ui/button';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import {
   createCourse,
   createEvaluation,
@@ -24,7 +24,7 @@ import {
 
 const Index = () => {
   const {
-    steps, result, routingInfo, isRunning, run,
+    steps, result, routingInfo, isRunning,
     overrideScore, overrideTotal,
     calibrationNotes, addCalibrationNote, removeCalibrationNote,
     activeAssessmentId, batchRows, runBatchEvaluation,
@@ -52,10 +52,6 @@ const Index = () => {
   const [editingEvaluationId, setEditingEvaluationId] = useState<number | null>(null);
   const [editingEvaluationTitle, setEditingEvaluationTitle] = useState('');
   const [editingEvaluationDescription, setEditingEvaluationDescription] = useState('');
-
-  const handleEvaluate = useCallback((question: ExamQuestion, answer: StudentAnswer, knowledgeFiles: File[]) => {
-    run(question, answer, knowledgeFiles);
-  }, [run]);
 
   const handleSaveNote = useCallback((criterion: string, original: number, overridden: number, reason: string) => {
     addCalibrationNote({
@@ -196,7 +192,7 @@ const Index = () => {
         <div className="w-7 h-7 rounded-md bg-primary flex items-center justify-center">
           <GraduationCap className="w-4 h-4 text-primary-foreground" />
         </div>
-        <div>
+        <div className="flex-1">
           <h1 className="text-sm font-semibold text-foreground">Exam Eval</h1>
           <p className="text-[11px] text-muted-foreground">
             {openWorkspace
@@ -204,6 +200,7 @@ const Index = () => {
               : 'AI-Powered Scoring · Human-in-the-Loop'}
           </p>
         </div>
+        <ThemeToggle />
       </header>
 
       {!openWorkspace && (
@@ -353,9 +350,9 @@ const Index = () => {
                   </Button>
                 </div>
                 <AssessmentSetup
-                  onEvaluate={handleEvaluate}
                   onBulkEvaluate={bulkEvaluateDescriptiveFromPdfs}
                   isRunning={isRunning}
+                  courseContext={selectedCourse?.description ?? ''}
                 />
               </div>
             </Panel>
